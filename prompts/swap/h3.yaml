@@ -1,0 +1,41 @@
+# 程序怎么把 swap/h3.md 写回来的内容拼成最后的提示词。
+# 格式照 Viggle Remake 的说明和 U45 工作流里的例子：写成品是什么样，不写“把 A 换成 B”。
+# 它很听 retention_analysis 的话，所以那里要说清哪些跟原片一样、哪个是新的。
+clock: "{m:02d}:{s:06.3f}"
+picture: "<Picture {n}>"
+subject: "<Subject {n}> is {text}"
+keep:                                          # 依次对应两个主体。{shots} 是提到它的镜头
+  - "<Subject 1> (appears in {shots}): added - it is the only product there, standing exactly where the product in <Video 1> was, with the same position, orientation, grip, occlusion, reflection and shadow."
+  - "<Subject 2> (appears in {shots}): fully_preserved - retained exactly as in <Video 1>."
+product: "<Picture {n}> is a photo of <Subject 1>."                             # 产品图也要给的时候才用
+panel: "<Picture {n}> is a frame of the target video, exactly as the target video shows it at {at}."
+keep_panel: "<Picture {n}> (target keyframe): fully_preserved - the target video passes through this exact frame."
+shot_name: "[Shot {n}]"
+shots: ["[Shot {n}] From {from} to {to}, {text}", "[Shot {n}] At {from}, the shot cuts to {text}"]
+between: "\n"
+stop: "."
+match: " At {at} the scene matches <Picture {n}>."                               # 接在对应镜头的后面
+task: {edit: "[video editing] The target video is an edited version of <Video 1>.", reference: "[video editing + reference generation] The target video is an edited version of <Video 1>."}
+text: |
+  subject_definitions:
+  <Video 1> is the source video for the target video edit.
+  {{panels}}
+  {{subjects}}
+
+  summary:
+  {{task}} {{summary}} The framing, camera motion, people, hands, lighting, cuts and timing are exactly the same as <Video 1>.
+
+  retention_analysis:
+  <Video 1> (source video editing): fully_preserved - the framing, the camera motion, the people, the hands and their movements, the background, the lighting, the cuts and the timing are copied frame for frame.
+  {{keep_panels}}
+  {{keeps}}
+
+  detailed_description:
+  {{style}}
+  {{shots}}
+
+  overall_soundscape:
+  The soundtrack of <Video 1>, unchanged.
+
+  non_diegetic_music:
+  N/A

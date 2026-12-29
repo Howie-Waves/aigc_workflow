@@ -1,0 +1,24 @@
+subject_definitions:
+<Video 1> is the source video for the target video edit.
+<Picture 1> is a frame of the target video, exactly as the target video shows it at 00:03.000.
+<Picture 2> is a frame of the target video, exactly as the target video shows it at 00:06.000.
+<Subject 1> is a compact cylindrical perfume bottle with straight sides, a softly rounded base, and a broad, flat circular gold shoulder with a narrow dark seam beneath the rim. A short polished gold collar supports an oversized spherical cap. The bottle body has a highly reflective, mirror-polished metallic gold finish, with deep amber reflections at the edges and warm champagne-gold highlights across the front. The spherical cap has a glossy translucent amber-gold appearance, with a bright outer rim, curved window reflections, and a luminous golden base. The front of the bottle bears a black stylized monogram of overlapping B, S, and T letterforms above the black uppercase serif wordmark BESHINTO.
+<Subject 2> is the original person’s hand with natural, short rounded nails, the light wood tabletop, the white window frame and sill, the sheer off-white curtain, the softly blurred greenery outside, and the warm directional sunlight that casts long diagonal shadows across the tabletop.
+
+summary:
+[video editing] The target video is an edited version of <Video 1>. <Subject 1> stands upright on the wooden table by the window as the camera slowly pushes in. After the cut to a close-up, the hand grips <Subject 1> and lifts it off the table. The framing, camera motion, people, hands, lighting, cuts and timing are exactly the same as <Video 1>.
+
+retention_analysis:
+<Video 1> (source video editing): fully_preserved - the framing, the camera motion, the people, the hands and their movements, the background, the lighting, the cuts and the timing are copied frame for frame.
+<Picture 1>, <Picture 2> (target keyframes): fully_preserved - the target video passes through these exact frames.
+<Subject 1>: added - it is the only product there, standing exactly where the product in <Video 1> was, with the same position, orientation, grip, occlusion, reflection and shadow.
+<Subject 2>: fully_preserved - retained exactly as in <Video 1>.
+
+detailed_description:
+From 00:00.000, <Subject 1> stands upright on the wooden table beside the window as the camera slowly pushes in, exactly as in <Video 1>. At 00:03.000, the frame matches <Picture 1> exactly. At the original cut, exactly as in <Video 1>, the view switches to a close-up. The hand enters from the left, places its thumb across the front of <Subject 1>, curls its fingers behind it, and lifts <Subject 1> clear of the tabletop, exactly as in <Video 1>. At 00:06.000, the frame matches <Picture 2> exactly, with <Subject 1> held above the table at the same slight tilt. Through 00:07.000, the hand and <Subject 1> follow the remaining motion exactly as in <Video 1>.
+
+overall_soundscape:
+The soundtrack of <Video 1>, unchanged.
+
+non_diegetic_music:
+N/A

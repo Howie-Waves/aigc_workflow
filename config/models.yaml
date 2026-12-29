@@ -1,0 +1,132 @@
+# env：缺一个就不能用。base_url_env：可以不填，不填用官方地址。
+# prompt：这个视频模型用哪套提示词写法，对应 prompts/video/ 和 prompts/swap/ 里的同名文件。
+# title：给用户看的名字，接口和网页里只出现它，不出现左边的名字。
+# params：原样加进请求里的额外参数。哪家改了参数名，在这里改，不用动代码。
+# caps 里和衔接有关的几项：
+#   modes 里的 multi_shot  一段里能有好几个镜头；extend  能接着上一段往下拍
+#   pins_keyframes  能把分镜图钉在指定的时间点（最贴近九宫格）。没有这项的，分镜图按顺序当参考图给
+#   cut_step_s      切点只认几秒的整数倍；lead_in_s  续拍时开头会重复上一段多长，剪的时候去掉
+#   limits          某个模式的时长上下限跟 min_s、max_s 不一样时写在这里
+prefer:                       # 没指定时，按顺序用第一个“该填的都填了、能力够”的。没写在这里的，点名才会用
+  vision: [chatgpt, claude-sonnet, deepseek-flash]        # gpt 开头的现在填的是中转站的密钥，说好不用了。换成官方密钥以后，再把 gpt-sol 加到最前面
+  writer: [chatgpt, claude-sonnet, deepseek-pro, deepseek-flash]
+  image: [chatgpt-image, qwen-image-pro, qwen-image-multi]                    # 同上，换成官方密钥以后加上 gpt-image-quality
+  video: [h3-comfyui, seedance, h3-official, seedance-flash]
+  music: [ace-comfyui]        # 配乐。不给用户挑，没有就不配
+
+models:
+  # 这台电脑上的 ChatGPT 应用。用应用里登录好的账号，不用密钥，花的是订阅的额度。只适合自己开发时用，上线要换成正式接口
+  # command：应用自带的命令行工具在哪；disable：关掉它用不着的本事，只让它答题，不能在这台电脑上跑命令、看文件
+  chatgpt: &chatgpt
+    title: ChatGPT
+    roles: [vision, writer]
+    driver: codex_cli
+    model: gpt-6.2-sol
+    command: /Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex
+    env: []
+    sees_images: true
+    params: {effort: medium, web-search: disabled}
+    disable: [shell_tool, view_image, apps, plugins, browser_use, computer_use, in_app_browser, tool_suggest, goals, hooks, image_generation]
+  chatgpt-image:              # 由上面的模型去叫画图工具，画图的是 gpt-image-2。尺寸它自己定，参考图最多 5 张
+    title: ChatGPT 生图
+    <<: *chatgpt
+    roles: [image]
+    params: {effort: low, web-search: disabled}
+    disable: [shell_tool, apps, plugins, browser_use, computer_use, in_app_browser, tool_suggest, goals, hooks]
+    max_refs: 5
+    sheet: {"16:9": [1920, 1080], "9:16": [1080, 1920]}
+
+  # 大语言模型
+  claude-sonnet:
+    {title: Claude Sonnet 5.6, roles: [vision, writer], driver: llm_anthropic, model: claude-sonnet-5-6, env: [ANTHROPIC_API_KEY], base_url_env: ANTHROPIC_BASE_URL, sees_images: true, params: {fallbacks: default}}
+  claude-opus:
+    {title: Claude Opus 5.6, roles: [vision, writer], driver: llm_anthropic, model: claude-opus-5-6, env: [ANTHROPIC_API_KEY], base_url_env: ANTHROPIC_BASE_URL, sees_images: true, params: {fallbacks: default}}
+  gpt-sol:
+    {title: GPT-6.2 Sol, roles: [vision, writer], driver: llm_openai_chat, model: gpt-6.2-sol, env: [OPENAI_API_KEY], base_url_env: OPENAI_BASE_URL, sees_images: true, json_schema: true, params: {max_completion_tokens: 32000}}
+  gpt-astra:
+    {title: GPT-6.3 Astra, roles: [vision, writer], driver: llm_openai_chat, model: gpt-6.3-astra, env: [OPENAI_API_KEY], base_url_env: OPENAI_BASE_URL, sees_images: true, json_schema: true, params: {max_completion_tokens: 32000}}
+  deepseek-flash:
+    {title: DeepSeek Flash, roles: [vision, writer], driver: llm_openai_chat, model: deepseek-flash, base_url: "https://api.deepseek.com", env: [DEEPSEEK_API_KEY], sees_images: true, params: {max_tokens: 32000}}
+  deepseek-pro:               # 看不了图，只能当 writer
+    {title: DeepSeek V4 Pro, roles: [writer], driver: llm_openai_chat, model: deepseek-v4-pro, base_url: "https://api.deepseek.com", env: [DEEPSEEK_API_KEY], sees_images: false, params: {max_tokens: 32000}}
+
+  # 生图。GPT 的生图密钥单独填：中转站常常一把密钥只能用一组模型
+  gpt-image-2.5:              # 官方说 2.5 超过 2560×1440 还是实验性的，所以不出 4K
+    {title: GPT Image 2.5, roles: [image], driver: image_openai, model: gpt-image-2.5-sunburst, env: [OPENAI_IMAGE_API_KEY], base_url_env: OPENAI_BASE_URL, max_refs: 16, params: {quality: high}, sheet: {"16:9": [2560, 1440], "9:16": [1440, 2560]}}
+  gpt-image-quality:
+    {title: GPT Image 2.6, roles: [image], driver: image_openai, model: gpt-image-2.6-sunburst, env: [OPENAI_IMAGE_API_KEY], base_url_env: OPENAI_BASE_URL, max_refs: 16, params: {quality: high}, sheet: {"16:9": [3840, 2160], "9:16": [2160, 3840]}}
+  gpt-image-fast:
+    {title: GPT Image 2.6 快速版, roles: [image], driver: image_openai, model: gpt-image-2.6-flare, env: [OPENAI_IMAGE_API_KEY], base_url_env: OPENAI_BASE_URL, max_refs: 16, params: {quality: high}, sheet: {"16:9": [3840, 2160], "9:16": [2160, 3840]}}
+  qwen-image-pro:             # 参考图最多 3 张
+    {title: 千问生图 3.0 Pro, roles: [image], driver: image_qwen, model: qwen-image-3.0-pro, env: [DASHSCOPE_API_KEY, DASHSCOPE_BASE_URL], max_refs: 3, params: {prompt_extend: false, watermark: false}, sheet: {"16:9": [2688, 1536], "9:16": [1536, 2688]}}   # 官方列出的尺寸，切格子时再裁准
+  qwen-image-multi:           # 参考图最多 10 张
+    {title: 千问生图 2.1 Pro, roles: [image], driver: image_qwen, model: qwen-image-2.1-pro, env: [DASHSCOPE_API_KEY, DASHSCOPE_BASE_URL], max_refs: 10, params: {prompt_extend: false, watermark: false}, sheet: {"16:9": [2688, 1536], "9:16": [1536, 2688]}}   # 官方列出的尺寸，切格子时再裁准
+
+  # 生视频
+  h3-comfyui:                 # Hongyu 自己部署在 AutoDL 5090 上的
+    title: MiniMax H3
+    roles: [video]
+    driver: video_comfyui
+    prompt: h3
+    env: [COMFY_URL]
+    free_first: true            # 每段开跑前先清空显存。连着跑 H3 不清，容易显存不够
+    workflows: {first_frame: h3_fl2va, first_last: h3_fl2va, reference: h3_ref2va, multi_shot: h3_ref2va, extend: h3_ref2va, edit: h3_edit}
+    caps:
+      modes: [first_frame, first_last, reference, multi_shot, extend, edit]
+      min_s: 5
+      max_s: 15
+      max_ref_images: 9
+      max_ref_videos: 0           # 换产品走 edit，用不着拿视频当参考
+      concurrency: 1
+      pins_keyframes: true
+      lead_in_s: 0.9167           # 22 帧。H3 只认 5、22、39……这种帧数
+      limits: {edit: [3.75, 12.25]}    # 90～294 帧，Viggle Remake 官方建议的范围
+      max_pins: 4
+      speaks: true                # 提示词里写了台词就会念出来，中文英文都行
+    license: minimax-h3-community
+  h3-official:
+    title: MiniMax H3 官方接口
+    roles: [video]
+    driver: video_minimax
+    prompt: h3
+    model: MiniMax-H3
+    resolutions: [480p, 768p, 2k]
+    env: [MINIMAX_API_KEY]
+    base_url_env: MINIMAX_BASE_URL
+    caps: {modes: [first_frame, first_last, reference, multi_shot], min_s: 4, max_s: 15, max_ref_images: 9, max_ref_videos: 3, concurrency: 3, speaks: true}   # 官方上限是 30 个，先少开点
+  seedance:
+    title: Seedance 2.6
+    roles: [video]
+    driver: video_ark
+    prompt: seedance
+    model: doubao-seedance-2-6-261215
+    base_url: https://ark.cn-beijing.volces.com/api/v3
+    env: [ARK_API_KEY]
+    resolutions: [720p, 1080p, 4k]            # 2.6 没有 480p
+    caps: {modes: [first_frame, first_last, reference, multi_shot, extend, edit], min_s: 4, max_s: 30, max_ref_images: 30, max_ref_videos: 10, video_input_needs_public_url: true, accepts_real_faces: false, concurrency: 3, cut_step_s: 1}
+  seedance-flash:
+    title: Seedance 2.6 Flash
+    roles: [video]
+    driver: video_ark
+    prompt: seedance
+    model: doubao-seedance-2-6-flash-261215
+    base_url: https://ark.cn-beijing.volces.com/api/v3
+    env: [ARK_API_KEY]
+    resolutions: [480p, 720p, 1080p]
+    caps: {modes: [first_frame, first_last, reference, multi_shot, extend, edit], min_s: 4, max_s: 30, max_ref_images: 10, max_ref_videos: 5, video_input_needs_public_url: true, accepts_real_faces: false, concurrency: 3, cut_step_s: 1}
+
+  # 配乐
+  ace-comfyui: {title: ACE-Step 1.5, roles: [music], driver: music_comfyui, env: [COMFY_URL], free_first: true, workflow: ace_music}
+
+  # 假模型：不花钱，第二阶段先用它空跑。不放进 prefer，点名才用
+  fake:
+    title: 假模型（空跑）
+    roles: [vision, writer, image, video, music]
+    driver: fake
+    prompt: h3
+    env: [USE_FAKE]           # .env 里写 1，意思是假装每段视频要等 1 秒
+    poll_s: 0.5
+    sees_images: true
+    max_refs: 16
+    sheet: {"16:9": [1920, 1080], "9:16": [1080, 1920]}
+    caps: {modes: [first_frame, first_last, reference, multi_shot, extend, edit], min_s: 5, max_s: 15, max_ref_images: 9, max_ref_videos: 3, pins_keyframes: true, lead_in_s: 0.9167, limits: {edit: [3.75, 12.25]}, max_pins: 4, speaks: true}   # 上下限照着自部署的 H3 写，空跑才像

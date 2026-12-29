@@ -1,0 +1,18 @@
+# 密钥，绝不能传出去
+.env
+
+# 用户的文件、生成的结果、日志
+data/
+
+# 程序自己生成的
+.venv/
+web/node_modules/
+editor/node_modules/
+web/dist/
+__pycache__/
+*.pyc
+.DS_Store
+.ruff_cache/
+
+# 每台电脑自己的设置
+.claude/

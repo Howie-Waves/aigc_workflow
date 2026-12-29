@@ -1,0 +1,23 @@
+subject_definitions:
+<Subject 1> is the BESHINTO bottle in <Picture 1>, with a large spherical cap centered on a short cylindrical collar above a broad, layered circular top rim. The cylindrical body is slightly taller than it is wide, with nearly vertical sides and a softly rounded bottom edge. The spherical cap is about nine-tenths as wide as the body and takes up about two-fifths of the total height. The smooth, mirror-polished metallic finish is warm gold, with pale champagne highlights and deep amber-brown reflections. A black, overlapping BST monogram sits above the centered black serif wordmark BESHINTO.
+
+summary:
+[keyframe completion + reference generation] A fifteen-second widescreen luxury product film follows the gold reflections from the sphere to the front lettering, then pulls back to a centered full-bottle reveal on a dark stone plinth. The camera carries a smooth, continuous motion through each setup and matches its movement across both cuts.
+
+retention_analysis:
+<Subject 1> (appears in every shot): fully_preserved - the identity, shape, proportions, colours, materials and label stay exactly as defined.
+
+detailed_description:
+Warm directional light from the upper left traces the gold edges against deep chocolate-brown shadows. Broad champagne reflections roll across the polished front, and thin amber highlights pick out the collar and layered rim.
+
+[Shot 1] The camera is gliding diagonally down and right at an unhurried pace while easing back. It begins in extreme macro on the sphere’s upper-left arc, where a narrow gold highlight is traveling along the curve. As the sphere grows smaller in frame and its crown moves up and left, the view opens from a sliver of the arc to most of the upper dome and its broad champagne reflection. The same glide continues down the sphere, carrying the crown beyond the top edge and bringing the lower hemisphere, the complete short collar, and the front edge of the broad top rim into view. A fine gold reflection is sliding right along the rim.
+
+[Shot 2] At 00:05.000, the shot cuts to a tight crop of the collar, layered top rim, and upper body on the left, with dark velvet gently rippling on the right. The camera is carrying the same unhurried down-right glide and easing back at the same pace. As the framing opens, the bottle is moving toward center and the rim is rising in frame. The crop now runs from the lower edge of the sphere and the collar to the upper body, showing the B and S and a sliver of the T at the bottom edge. The glide is continuing down the front as the framing opens slightly farther, bringing the complete BST monogram and BESHINTO wordmark into view beneath the top rim. A wide pale-gold reflection is drifting across the lettering.
+
+[Shot 3] At 00:10.000, the shot cuts to the lower front of the bottle on a dark stone plinth, carrying through the same gentle down-right glide and pullback. The bottle fills the left-center of the frame, with the top of the BST monogram at the upper edge, BESHINTO fully legible, and the rounded base resting on the stone. A warm light patch is sliding across the plinth. The rightward component is gradually tapering as the camera continues pulling straight back. The bottle is shrinking toward the center as the frame opens upward to show the entire body, collar, and lower part of the sphere, with the sphere’s crown still cropped. The same pullback is revealing the crown and settling into a centered frontal product shot, with the full bottle, both front marks, the stone ledge below, and dark brown space around the silhouette. A warm, gentle young female voice (S1) says in an off-screen voiceover: <d>[Chinese] BESHINTO</d>.
+
+overall_soundscape:
+A quiet studio hush runs beneath a fine metallic brush sound as the light traces the sphere. A short metal tick bridges the first cut into a soft velvet rustle. A muted low tap bridges the second cut, and its tail fades into the hush before the brand read.
+
+non_diegetic_music:
+N/A

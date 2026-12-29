@@ -1,0 +1,88 @@
+/* 全站的颜色、字、圆角都在这里。想整个换个样子，先改这一段。 */
+:root {
+  --paper: #ededea;
+  --floor: #e2e2dd;
+  --card: #fff;
+  --ink: #17181b;
+  --soft: #575a60;
+  --faint: #6f7278;
+  --line: #d9d9d3;
+  --rec: #dc2f1a; /* 正在拍的红灯，也是主按钮 */
+  --rec-deep: #b92210;
+  --ok: #14704f;
+  --warn: #8a5600;
+  --r: 18px;
+  --r-s: 10px;
+  --lift: 0 1px 2px rgb(23 24 27 / 0.06), 0 18px 40px -22px rgb(23 24 27 / 0.32);
+  color-scheme: light;
+  font: 15px/1.6 -apple-system, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--paper); color: var(--ink); }
+h1, h2, h3, p, ul, ol, dl, dd, figure, fieldset { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+fieldset { border: 0; }
+img, video { display: block; max-width: 100%; }
+a { color: inherit; text-decoration: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: 0.55; }
+h1 { font-size: clamp(26px, 2.5vw, 36px); line-height: 1.22; font-weight: 600; letter-spacing: -0.015em; text-wrap: balance; }
+h2 { font-size: 20px; line-height: 1.35; font-weight: 600; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.off { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 18px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-weight: 500; white-space: nowrap; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.btn:hover:not(:disabled) { border-color: var(--ink); }
+.btn.main { background: var(--rec); border-color: var(--rec); color: #fff; font-weight: 600; }
+.btn.main:hover:not(:disabled) { background: var(--rec-deep); border-color: var(--rec-deep); }
+.btn.big { min-height: 54px; padding: 0 34px; font-size: 18px; }
+.btn.small { min-height: 34px; padding: 0 14px; font-size: 14px; }
+.btn.small .i { width: 16px; height: 16px; }
+.btn.plain { border-color: transparent; background: transparent; }
+.btn.sure, .btn.sure:hover:not(:disabled) { border-color: var(--rec); color: var(--rec-deep); }
+.btn.plain:hover:not(:disabled) { background: rgb(23 24 27 / 0.06); border-color: transparent; }
+.icon { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
+.icon:hover { background: rgb(23 24 27 / 0.07); }
+.icon.off-it { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; background: rgb(23 24 27 / 0.72); color: #fff; }
+.icon.off-it .i { width: 14px; height: 14px; stroke-width: 2.4; }
+.lamp { width: 10px; height: 10px; border-radius: 50%; background: currentColor; flex: none; }
+.lamp.on { background: var(--rec); animation: lamp 1.4s ease-in-out infinite; }
+@keyframes lamp { 50% { opacity: 0.25; } }
+
+.segmented { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--floor); max-width: 100%; }
+.segmented label { position: relative; cursor: pointer; }
+.segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.segmented span { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 15px; border-radius: 999px; font-size: 14.5px; color: var(--soft); white-space: nowrap; }
+.segmented input:checked + span { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgb(23 24 27 / 0.16); }
+.segmented input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+.text, input[type="text"], select { width: 100%; padding: 11px 14px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); line-height: 1.6; }
+.text { resize: vertical; display: block; }
+.text::placeholder { color: var(--faint); opacity: 0.85; }
+.text:focus, input[type="text"]:focus, select:focus { outline: none; border-color: var(--ink); }
+select { width: auto; min-height: 42px; padding: 0 36px 0 14px; border-radius: 999px; appearance: none; background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23575a60' stroke-width='2'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center / 18px; cursor: pointer; }
+.tick { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; cursor: pointer; }
+.tick input { width: 18px; height: 18px; accent-color: var(--ink); }
+
+.trouble { position: sticky; top: 0; z-index: 20; padding: 9px 20px; background: var(--ink); color: #fff; text-align: center; font-size: 14px; }
+/* 放在上面正中：右下角是“开拍”“满意”这些按钮，不能挡 */
+.notices { position: fixed; inset: 16px auto auto 50%; z-index: 60; margin: 0; padding: 0; border: 0; background: none; overflow: visible; display: grid; gap: 8px; justify-items: center; width: min(520px, calc(100vw - 32px)); transform: translateX(-50%); }
+.notices button { padding: 12px 18px; border: 0; border-radius: 14px; background: var(--ink); color: #fff; text-align: left; line-height: 1.5; box-shadow: var(--lift); animation: rise 0.25s ease-out; }
+@keyframes rise { from { transform: translateY(-12px); opacity: 0; } }
+.lost { display: grid; place-content: center; justify-items: center; gap: 20px; min-height: 80vh; }
+
+.dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: var(--r); background: var(--card); color: inherit; box-shadow: 0 40px 90px -20px rgb(23 24 27 / 0.5); }
+.dialog.wide { width: min(1080px, calc(100vw - 24px)); }
+.dialog::backdrop { background: rgb(23 24 27 / 0.45); }
+.dialog-in { display: grid; gap: 18px; padding: 22px 26px 26px; }
+.dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dialog header .icon { margin-right: -10px; }
+.field { display: grid; gap: 6px; }
+.field > span { font-size: 14px; color: var(--soft); }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.actions .left { margin-right: auto; }
+@media (max-width: 560px) { .dialog-in { padding: 18px 18px 22px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

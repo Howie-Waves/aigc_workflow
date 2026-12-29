@@ -1,0 +1,20 @@
+# 程序怎么把 seedance.take.md 写回来的内容拼成最后的提示词。
+# 格式照官方教程的多镜头例子：“镜头 1 [0:00–0:03] —— ……硬切。镜头 2 [0:03–0:05] —— ……”，时间只写整秒。
+clock: "{m}:{s:02.0f}"
+picture: "@图片{n}"
+video: "@视频{n}"
+subject: "{text}"
+keep: ""
+panel: "@图片{n} 是镜头 {shot} 在 {at} 的画面。"
+keep_panel: ""
+shot_name: "镜头 {n}"
+shots: ["镜头 {n} [{from}–{to}] —— {text}", "镜头 {n} [{from}–{to}] —— {text}"]
+between: "硬切。\n"
+stop: "。"
+task: {multi_shot: "以下面列出的图片顺序作为关键帧，生成一段连贯的视频。", extend: "向后延长 @视频1：从它的最后一帧接着往下拍，人物、产品、光线、运镜的方向和快慢都延续。"}
+text: |
+  {{task}}
+  {{subjects}}
+  整体风格：{{style}}
+  {{shots}}
+  声音：{{soundscape}}没有配乐，没有人说话。

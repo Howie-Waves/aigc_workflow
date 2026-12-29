@@ -1,0 +1,23 @@
+inputs:
+  prompt:      {class: ZealmanH3PickReferenceMedia, field: prompt}
+  first_frame: {class: ZealmanH3PickReferenceMedia, field: ref_image_0}
+  last_frame:  {class: ZealmanH3PickReferenceMedia, field: ref_image_1}   # 从连线推断：第二张图接到 last_frame
+  seconds:     {class: ZealmanH3PickReferenceMedia, field: seconds}
+  aspect:      {class: ZealmanH3PickReferenceMedia, field: aspect_ratio}
+  megapixels:  {class: ZealmanH3PickReferenceMedia, field: megapixels}
+  width:       {class: MiniMaxH3ImageToVideo, field: width}
+  height:      {class: MiniMaxH3ImageToVideo, field: height}
+  frames:                                 # 总帧数，直接写死，不靠素材节点换算
+    - {class: MiniMaxH3ImageToVideo, field: length}
+    - {class: ModelPreviewOverrideKJ, field: preview_frames}
+  seed:        {class: RandomNoise, field: noise_seed}
+  file_prefix: {class: ZealmanVideoOutput, field: filename_prefix}
+clear:                                    # 提交前先清掉手动跑时留下的素材
+  - {class: ZealmanH3PickReferenceMedia, field: "ref_image_*"}
+aspects:                                  # 9:16 抄自原工作流；16:9 是按 ComfyUI 自带的写法填的，第二阶段确认
+  "16:9": "16:9 (Widescreen)"
+  "9:16": "9:16 (Portrait Widescreen)"
+sizes:                                    # 宽、高、megapixels
+  480p: {"16:9": [864, 480, 0.4], "9:16": [480, 864, 0.4]}
+  768p: {"16:9": [1344, 768, 0.98], "9:16": [768, 1344, 0.98]}
+frame_grid: {fps: 24, step: 17, plus: 5}  # 总帧数只能是 17 的倍数加 5

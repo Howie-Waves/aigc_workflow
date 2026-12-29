@@ -1,0 +1,43 @@
+# 程序怎么把 h3.take.md 写回来的内容拼成最后的提示词。
+# 格式照 MiniMax 官方的参考生视频写法：https://github.com/MiniMax-AI/MiniMax-H3/tree/main/skills/h3-prompt-writing
+clock: "{m:02d}:{s:06.3f}"                      # 时间写成 00:03.500
+picture: "<Picture {n}>"
+video: "<Video {n}>"
+subject: "<Subject {n}> is {text}"
+keep: "<Subject {n}> (appears in {shots}): fully_preserved - the identity, shape, proportions, colours, materials and label stay exactly as defined."
+panel: "<Picture {n}> is the keyframe of [Shot {shot}] at {at}."                 # 分镜图只能当参考图给的时候才用
+keep_panel: "<Picture {n}> ([Shot {shot}] keyframe): fully_preserved - the composition, framing and lighting are retained."
+shot_name: "[Shot {n}]"
+shots: ["[Shot {n}] {text}", "[Shot {n}] At {from}, the shot cuts to {text}"]    # 第一个镜头，后面的镜头
+stray_time: '\d\d:\d\d'                         # 时间只由程序写在切的地方。连续镜头里出现时间，这个模型会在那里多切一刀，要重写
+between: "\n"
+stop: "."
+task: {multi_shot: "[keyframe completion + reference generation]", extend: "[video continuation + keyframe completion + reference generation]"}
+# 台词。画外旁白的说法是官方定死的：says in an off-screen voiceover。画面里的人说话，前半句由大模型写，原话由程序填
+line: "<d>[{language}] {text}</d>"
+narrator: "{who} (S{n}) says in an off-screen voiceover: {line}"
+silence: 没有人说话。
+speech: |
+  有人说话的地方，分镜里写着 [Line 3] 这样的编号。每个编号在它那一段里原样写一次，放在说话的那一刻，程序会换成原话。不要自己写台词，不要翻译，也不要写 <d>。
+    - 画外旁白：[Line 3] 单独占一句，前后都是句号，前面不用写谁在说。旁白响着的时候，画面照常在动，画面里没有人开口。
+    - 画面里的人说话：先写他正在做什么、什么神态和语气，再接编号，例如 <Subject 2> (S2) looks into the lens with an easy smile and says, [Line 4]。编号里的 S 几，照分镜里写的来。
+    - 念完要几秒写在后面，动作和运镜要留够这个时间，话说完再切走。
+text: |
+  subject_definitions:
+  {{subjects}}
+
+  summary:
+  {{task}} {{summary}}
+
+  retention_analysis:
+  {{keeps}}
+
+  detailed_description:
+  {{style}}
+  {{shots}}
+
+  overall_soundscape:
+  {{soundscape}}
+
+  non_diegetic_music:
+  N/A

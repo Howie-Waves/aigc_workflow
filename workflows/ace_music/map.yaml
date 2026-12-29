@@ -1,0 +1,12 @@
+# 配乐：ACE-Step 1.5（开源，MIT 许可）。十几秒就能做好一首
+inputs:
+  tags:        {class: "TextEncodeAceStepAudio1.5", field: tags}
+  bpm:         {class: "TextEncodeAceStepAudio1.5", field: bpm}
+  key:         {class: "TextEncodeAceStepAudio1.5", field: keyscale}
+  seconds:
+    - {class: "TextEncodeAceStepAudio1.5", field: duration}
+    - {class: "EmptyAceStep1.5LatentAudio", field: seconds}
+  seed:
+    - {class: "TextEncodeAceStepAudio1.5", field: seed}
+    - {class: KSampler, field: seed}
+  file_prefix: {class: SaveAudioMP3, field: filename_prefix}

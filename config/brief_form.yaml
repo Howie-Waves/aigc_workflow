@@ -1,0 +1,14 @@
+# 前端照着它画表单。改题目不用改代码。
+# options_from 表示选项从哪来：product 是看图认出来的，writer 是让模型按这个产品现写的。
+questions:
+  - {id: key_message, ask: 最想让人记住哪一点, type: single, options_from: product, allow_custom: true, required: true}
+  - {id: audience, ask: 卖给谁, type: single, options_from: writer, option_count: 3, allow_custom: true}
+  - id: platform
+    ask: 发在哪
+    type: single
+    options: [抖音, 小红书, 淘宝, TikTok, Instagram, 独立站]
+    sets_ratio: {抖音: "9:16", 小红书: "9:16", TikTok: "9:16", Instagram: "9:16"}
+  - {id: style, ask: 想要什么感觉, type: single, options: [高端的创意产品展示, 真实生活场景, 节日送礼, 对比演示], allow_custom: true}
+  - {id: hook, ask: 挑一个开头, type: single, options_from: writer, option_count: 3, allow_custom: true}
+  - {id: price, ask: 价格和优惠, type: text, hint: 只有你知道，AI 不会替你编}
+  - {id: avoid, ask: 有什么不能说、不能出现, type: text}

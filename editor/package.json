@@ -1,0 +1,10 @@
+{
+  "name": "shop-video-editor",
+  "private": true,
+  "description": "剪辑的最后一道：动态字幕和转场。由 app/media/polish.py 调用",
+  "engines": { "node": ">=22.19.0" },
+  "dependencies": {
+    "@fontsource-variable/noto-sans-sc": "6.0.1",
+    "hyperframes": "0.10.81"
+  }
+}

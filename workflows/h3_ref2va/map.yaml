@@ -1,0 +1,39 @@
+# 对应 U01「多图参考」工作流。一段里有好几个镜头、接着上一段拍、多图参考都走它。
+# {n} 从 0 开始数。一个名字要填好几个格子时写成列表。
+inputs:
+  prompt:      {class: ZealmanH3PickReferenceMedia, field: prompt}
+  ref_images:  {class: ZealmanH3PickReferenceMedia, field: "ref_image_{n}"}     # 产品图。提示词里叫 <Picture 1>、<Picture 2>……
+  seconds:     {class: ZealmanH3PickReferenceMedia, field: seconds}
+  aspect:      {class: ZealmanH3PickReferenceMedia, field: aspect_ratio}
+  megapixels:  {class: ZealmanH3PickReferenceMedia, field: megapixels}
+  width:       {class: MiniMaxH3ReferenceToVideo, field: width}
+  height:      {class: MiniMaxH3ReferenceToVideo, field: height}
+  frames:                                 # 总帧数，直接写死，不靠素材节点换算
+    - {class: MiniMaxH3ReferenceToVideo, field: length}
+    - {class: ModelPreviewOverrideKJ, field: preview_frames}
+  seed:        {class: RandomNoise, field: noise_seed}
+  file_prefix: {class: ZealmanVideoOutput, field: filename_prefix}
+clear:                                    # 提交前先清掉手动跑时留下的素材
+  - {class: ZealmanH3PickReferenceMedia, field: "ref_image_*"}
+  - {class: ZealmanH3PickReferenceMedia, field: "ref_video_*"}
+  - {class: ZealmanH3PickReferenceMedia, field: "ref_audio_*"}
+aspects:
+  "16:9": "16:9 (Widescreen)"
+  "9:16": "9:16 (Portrait Widescreen)"
+sizes:                                    # 宽、高、megapixels
+  480p: {"16:9": [864, 480, 0.4], "9:16": [480, 864, 0.4]}
+  768p: {"16:9": [1344, 768, 0.98], "9:16": [768, 1344, 0.98]}
+frame_grid: {fps: 24, step: 17, plus: 5}  # 总帧数只能是 17 的倍数加 5
+
+# 把图或一小段视频钉在指定的帧上。原工作流里没有，提交时临时加进去：
+# 每钉一样，就按下面的样子加几个节点，串在 between 的两头之间。用的都是 ComfyUI 自带的节点，要 0.34 以上的版本。
+# $file 是传上去的文件，$frame 是第几帧，$prev 是串在它前面的那一个，$ 加名字指这里定义的另一个节点。
+pins:
+  between: {from: ["136", 0], to: ["126", conditioning]}
+  image:                                  # 一张分镜图
+    load:  {class_type: LoadImage, inputs: {image: $file}}
+    guide: {class_type: MiniMaxH3AddGuide, inputs: {positive: $prev, latent: ["136", 1], vae: ["173", 2], image: [$load, 0], frame_idx: $frame}}
+  clip:                                   # 上一段的结尾，连画面带声音
+    load:  {class_type: LoadVideo, inputs: {file: $file}}
+    parts: {class_type: GetVideoComponents, inputs: {video: [$load, 0]}}
+    guide: {class_type: MiniMaxH3AddGuide, inputs: {positive: $prev, latent: ["136", 1], vae: ["173", 2], audio_vae: ["173", 3], image: [$parts, 0], audio: [$parts, 1], frame_idx: $frame}}

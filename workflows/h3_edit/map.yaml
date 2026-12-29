@@ -1,0 +1,16 @@
+# 对应 U45「Remake」工作流，在原视频上改东西。它开的是 edit 那个 LoRA，管换物体；U46 开的是 swap，管换人，换产品不要用。
+inputs:
+  prompt:       {class: ZealmanH3PickReferenceMedia, field: prompt}
+  source_video: {class: ZealmanH3PickReferenceMedia, field: ref_video_0}
+  keyframes:    {class: ZealmanH3PickReferenceMedia, field: "ref_image_{n}"}    # 换好产品的静态图，最多 4 张
+  seconds:      {class: ZealmanH3PickReferenceMedia, field: seconds}
+  pin_frames:   {class: RemakeConditioning, field: pins}                        # 每张静态图对应第几帧，例如 "12, 190"
+  frames:       {class: RemakeConditioning, field: frames}
+  short_side:   {class: RemakeConditioning, field: short_edge}
+  seed:         {class: RemakeNoise, field: seed}
+  file_prefix:  {class: ZealmanVideoOutput, field: filename_prefix}
+clear:
+  - {class: ZealmanH3PickReferenceMedia, field: "ref_image_*"}
+  - {class: ZealmanH3PickReferenceMedia, field: "ref_video_*"}
+short_sides: {480p: 480, 768p: 736}       # 画幅跟着原视频走，只定短边。这个节点只收 480～736，所以 768p 用 736
+frame_grid: {fps: 24, step: 17, plus: 5}
