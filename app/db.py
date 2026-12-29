@@ -79,7 +79,8 @@ def _find(sql: str, *args: Any) -> list[dict]:
 def moved() -> None:
     """项目整个搬到别的文件夹、别的电脑以后，把记着的老位置改成新的。没搬过就什么都不做。"""
     for a in _find("SELECT id, path FROM assets"):
-        if not a["path"].startswith(f"{settings.DATA}/") and "/data/" in a["path"] and (now := settings.DATA / a["path"].rpartition("/data/")[2]).exists():
+        old = a["path"].replace("\\", "/")       # Windows 用反斜杠
+        if not old.startswith(f"{settings.DATA.as_posix()}/") and "/data/" in old and (now := settings.DATA / old.rpartition("/data/")[2]).exists():
             with _open() as con:
                 con.execute("UPDATE OR IGNORE assets SET path = ? WHERE id = ?", (str(now), a["id"]))
 
@@ -164,6 +165,8 @@ def requeue_interrupted() -> int:
 def alive(process: int | None) -> bool:
     if not process:
         return False
+    if settings.WINDOWS:
+        return _alive_on_windows(process)
     try:
         os.kill(process, 0)                     # 0 不是真的结束它，只是问问还在不在
     except ProcessLookupError:
@@ -171,6 +174,27 @@ def alive(process: int | None) -> bool:
     except PermissionError:
         pass
     return True
+
+
+def _alive_on_windows(process: int) -> bool:
+    """Windows 上不能用 os.kill 问，会真的打断它。编号还会很快分给别的程序，所以顺便看看是不是 Python。"""
+    from ctypes import WinDLL, byref, create_unicode_buffer, wintypes
+
+    system = WinDLL("kernel32", use_last_error=True)
+    system.OpenProcess.restype = wintypes.HANDLE
+    system.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    system.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    system.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, wintypes.LPDWORD]
+    system.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = system.OpenProcess(0x1000 | 0x100000, False, process)          # 只要“查名字”和“问结束没有”两样权限
+    if not handle:
+        return False
+    try:
+        name, size = create_unicode_buffer(1024), wintypes.DWORD(1024)
+        running = system.WaitForSingleObject(handle, 0) == 0x102            # 等 0 秒，没等到它结束，就是还在跑
+        return running and bool(system.QueryFullProcessImageNameW(handle, 0, name, byref(size))) and "python" in Path(name.value).name.lower()
+    finally:
+        system.CloseHandle(handle)
 
 
 # ---- 步骤 ----

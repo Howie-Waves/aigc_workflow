@@ -1,0 +1,67 @@
+# 在 GitHub 的 Windows 电脑上，从零装一遍，用假模型出一条片子。不用密钥，不碰显卡
+name: windows
+on:
+  push:
+    branches: [windows]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+        working-directory: 测试 文件夹
+    env:
+      NO_PAUSE: "1"
+      NO_OPEN: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: 测试 文件夹
+      - name: 双击安装，等网页打开
+        run: |
+          Start-Process cmd -ArgumentList '/c "Windows安装.bat" < nul > install.log 2>&1' -WindowStyle Hidden
+          foreach ($n in 1..150) {
+            try { if ((Invoke-RestMethod http://127.0.0.1:5173/api/health -TimeoutSec 3).worker) { $up = $true; break } } catch {}
+            Start-Sleep 5
+          }
+          Get-Content install.log -Encoding UTF8 -Tail 60
+          if (-not $up) { Get-Content data/logs/*.log -Encoding UTF8 -Tail 40; throw "没开起来" }
+      - name: 用假模型出一条片子
+        run: |
+          $env:Path = "$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:Path"
+          $code = @'
+          import json, sys, time
+          from pathlib import Path
+          import httpx
+          from app import db
+          web = httpx.Client(base_url="http://127.0.0.1:5173", timeout=60, trust_env=False)
+          print("worker 的编号还在:", db.alive(int(Path("data/worker.pid").read_text())), "| 不存在的编号:", db.alive(999996))
+          up = web.post("/api/assets", files={"files": ("产品图.png", Path("手动操作指南/例子/产品图.png").read_bytes())}).json()
+          up = up[0] if isinstance(up, list) else up
+          fake = dict.fromkeys(("vision", "writer", "image", "video"), "fake")
+          pid = web.post("/api/projects", json={"kind": "create", "assets": [up["id"]], "brief": {"duration_s": 5, "review": False}, "models": fake}).json()["id"]
+          for _ in range(300):
+              p = web.get(f"/api/projects/{pid}").json()
+              if p["status"] in ("done", "failed"): break
+              time.sleep(2)
+          print(p["status"], p.get("error"))
+          film = Path("data/projects") / pid / "final.mp4"
+          sys.exit(0 if p["status"] == "done" and film.stat().st_size > 50000 else 1)
+          '@
+          [IO.File]::WriteAllText("$pwd\try.py", $code)
+          $env:PYTHONUTF8 = "1"; $env:PYTHONPATH = "."
+          uv run python try.py
+          $bad = $LASTEXITCODE
+          Get-Content data/logs/worker.log -Encoding UTF8 -Tail 60
+          if ($bad) { Get-ChildItem data/logs/*.log | ForEach-Object { $_.Name; Get-Content $_ -Encoding UTF8 -Tail 40 }; throw "没出片" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: film
+          path: |
+            测试 文件夹/data/projects/*/final.mp4
+            测试 文件夹/data/logs
+            测试 文件夹/install.log

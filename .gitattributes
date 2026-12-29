@@ -1,0 +1,4 @@
+# 换行符：Windows 的两种脚本用它自己的，别的都用 Mac 和 Linux 的。不然在 Windows 上下载会被改掉
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf

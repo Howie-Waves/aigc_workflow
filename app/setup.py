@@ -25,9 +25,11 @@ def ask() -> None:
     if not ENV.exists():
         shutil.copy(settings.ROOT / ".env.example", ENV)
     have = settings.load().env
-    print("\n一共两件事：用谁来想和画，用谁来拍。随时按 control + C 退出，下次再来。")
-    print("\n【1】看图、写分镜、画图，用哪种？\n  1. 这台电脑上登录好的 ChatGPT 应用。不用密钥，花你订阅的额度\n  2. 中转站，或 OpenAI 官方接口。填一个地址和一把密钥，按用量付费")
-    if choose("选 1 或 2：", "12") == "1":
+    print("\n一共两件事：用谁来想和画，用谁来拍。随时按 Ctrl + C 退出，下次再来。")
+    if settings.WINDOWS:
+        print("\n【1】看图、写分镜、画图，用中转站，或 OpenAI 官方接口。填一个地址和一把密钥，按用量付费\n粘贴用鼠标右键。")
+        ask_api(have)
+    elif way() == "1":
         if have.get("API_KEY") and yes("你以前填过接口。改用 ChatGPT 的话，要把那几行停用（前面加 #，不会删掉）。好吗？"):
             switch_off(["API_KEY", "API_BASE_URL"])
     else:
@@ -59,6 +61,11 @@ def ask_api(have: dict[str, str]) -> None:
             write({entry["model_env"]: said})
 
 
+def way() -> str:
+    print("\n【1】看图、写分镜、画图，用哪种？\n  1. 这台电脑上登录好的 ChatGPT 应用。不用密钥，花你订阅的额度\n  2. 中转站，或 OpenAI 官方接口。填一个地址和一把密钥，按用量付费")
+    return choose("选 1 或 2：", "12")
+
+
 def choose(text: str, allowed: str) -> str:
     while (said := input(text).strip()) not in list(allowed):
         pass
@@ -74,8 +81,8 @@ def write(values: dict[str, str]) -> None:
     """只改点名的几行，别的一个字不动。"""
     lines = ENV.read_text(encoding="utf-8").splitlines()
     for key, value in values.items():
-        if re.search(r"[\r\n']", value):
-            raise ValueError(f"{key} 里有不该有的符号，重新复制一次")
+        if re.search(r"[\x00-\x1f']", value):       # Windows 的旧窗口里按 Ctrl+V，进来的是一个看不见的符号
+            raise ValueError(f"{key} 里有不该有的符号，重新复制一次" + ("。粘贴要用鼠标右键，不要用 Ctrl+V" if settings.WINDOWS else ""))
         line, at = f"{key}='{value}'", [n for n, x in enumerate(lines) if re.match(rf"\s*{key}\s*=", x)]
         for n in at:
             lines[n] = line
@@ -98,7 +105,7 @@ def save(lines: list[str]) -> None:
 # ---- 查 ----
 def check() -> None:
     cfg = settings.load()
-    mine = bool(cfg.env.get("API_KEY") or cfg.env.get("API_BASE_URL"))
+    mine = settings.WINDOWS or bool(cfg.env.get("API_KEY") or cfg.env.get("API_BASE_URL"))      # Windows 上现在只能用接口
     if mine:
         print("\n看图、写分镜、画图：用你填的接口")
         good = [step("文字模型会回答", lambda: talk(cfg)), step("画图模型在清单里", lambda: draws(cfg))]
@@ -107,7 +114,7 @@ def check() -> None:
         good = [step("装了，也登录了", lambda: signed_in(cfg))]
     print("拍视频：你自己的显卡电脑")
     good.append(step("连得上，要用的东西都在", lambda: gpu(cfg)))
-    print("\n都好了。双击 启动.command 就能用。" if all(good) else "\n打 ✗ 的还不能用。改好以后再查一遍：uv run python -m app.cli check")
+    print(f"\n都好了。双击 {settings.STARTER} 就能用。" if all(good) else "\n打 ✗ 的还不能用。改好以后再查一遍：uv run python -m app.cli check")
 
 
 def step(title: str, work: Callable[[], str | None]) -> bool:

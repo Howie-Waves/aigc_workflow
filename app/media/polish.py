@@ -31,7 +31,7 @@ class Cut:
 def missing() -> str | None:
     if not shutil.which("node"):
         return "这台电脑没装 node"
-    return None if TOOL.exists() else "剪辑工具没装上。关掉程序，重新双击 启动.command"
+    return None if TOOL.exists() else f"剪辑工具没装上。关掉程序，重新双击 {settings.STARTER}"
 
 
 def cuts_for(base: Path, marks: list[float], total: float) -> list[Cut]:
@@ -82,10 +82,10 @@ def film(base: Path, out: Path, words: list[Words], cuts: list[Cut], plates: lis
     page = page.replace('data-track-index="0">', f'data-track-index="0" data-duration="{info.duration_s:.6f}">', 1)
     (folder / "index.html").write_text(page, encoding="utf-8")
     silent = folder / "silent.mp4"
-    keep = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "USER", "TMPDIR", "LANG")}         # 密钥不给它
+    keep = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "USER", "TMPDIR", "LANG", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PATHEXT", "COMSPEC")}   # 密钥不给它。后面几个是 Windows 要的
     try:
         got = subprocess.run(["node", TOOL, "render", "-o", silent, "--fps", f"{info.fps:g}", "--crf", "16", "--video-frame-format", "png", "--quiet"], cwd=folder, capture_output=True,
-                             text=True, timeout=900, env=keep | {"HYPERFRAMES_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1", "CI": "1"})
+                             encoding="utf-8", errors="replace", timeout=900, env=keep | {"HYPERFRAMES_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1", "CI": "1"})
     except subprocess.TimeoutExpired as e:
         raise ffmpeg.MediaError("剪辑工具 15 分钟还没做完") from e
     if got.returncode or not silent.exists():

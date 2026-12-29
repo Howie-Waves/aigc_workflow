@@ -8,6 +8,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from app import settings
+
 DRAFT = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p"]      # 中间文件，画质留足
 FINAL = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"]
 CLEAN = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "4", "-pix_fmt", "yuv420p"]       # 后面还要再压一次的：几乎不压。不然平整的灰底每压一次就偏一点色
@@ -33,7 +35,7 @@ def _call(tool: str, args: list) -> bytes:
     try:
         p = subprocess.run([tool, *map(str, args)], capture_output=True)
     except FileNotFoundError as e:
-        raise MediaError("这台电脑没装 FFmpeg。在终端运行 brew install ffmpeg，装好再重试") from e
+        raise MediaError(f"这台电脑没装 FFmpeg。双击 {settings.INSTALLER} 装好，再重试") from e
     if p.returncode:
         raise MediaError(f"FFmpeg 处理失败：{p.stderr.decode(errors='replace').strip()[-800:]}")
     return p.stdout
@@ -60,7 +62,7 @@ def probe(path: Path) -> Info:
 
 def loudness(path: Path) -> float | None:
     """整段声音有多响，单位 LUFS。没有声音就是 None。"""
-    text = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", "ebur128=framelog=quiet", "-f", "null", "-"], capture_output=True, text=True).stderr
+    text = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", "ebur128=framelog=quiet", "-f", "null", "-"], capture_output=True, encoding="utf-8", errors="replace").stderr
     found = re.findall(r"I:\s+(-?[\d.]+) LUFS", text)
     return float(found[-1]) if found else None
 

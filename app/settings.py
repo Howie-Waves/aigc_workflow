@@ -1,6 +1,7 @@
 """读配置、.env 和提示词。每次用到都重新读，改完文件不用重启。"""
 import json
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -9,6 +10,8 @@ from dotenv import dotenv_values
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
+WINDOWS = sys.platform == "win32"
+INSTALLER, STARTER = ("Windows安装.bat", "Windows启动.bat") if WINDOWS else ("新电脑先点这个.command", "启动.command")
 
 
 @dataclass(frozen=True)

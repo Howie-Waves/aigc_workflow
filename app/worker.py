@@ -47,7 +47,8 @@ def main() -> None:
             signal.signal(getattr(signal, name), signal.default_int_handler)
     print(f"在等任务，最多 {count} 个项目一起做。按 Ctrl+C 停下", flush=True)
     try:
-        threading.Event().wait()
+        while not threading.Event().wait(1):    # 每秒醒一次，不然 Windows 上按 Ctrl+C 它听不见
+            pass
     except KeyboardInterrupt:
         stopping.set()
         time.sleep(1)                           # 等被打断的那几步把状态写完，再统一改回排队，下次启动接着做
