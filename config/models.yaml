@@ -4,7 +4,6 @@
 # params：原样加进请求里的额外参数。哪家改了参数名，在这里改，不用动代码。
 # only_at：只认这个官方网址。.env 里填的是别处的（中转站），就当它没开通；换成官方的，马上就能用。
 # model_env：.env 里填了这一项，就用它写的模型名，不填就用 model 写的。各家中转站叫法不一样，所以能改。
-# stream：一边写一边传回来。中转站常常一分钟没动静就断开，这样就不会断。
 # hidden：不出现在网页的模型清单里，点名才会用。
 # caps 里和衔接有关的几项：
 #   modes 里的 multi_shot  一段里能有好几个镜头；extend  能接着上一段往下拍
@@ -23,7 +22,7 @@ prefer:                       # 没指定时，按顺序用第一个“该填的
 models:
   # 自己填的接口：中转站或 OpenAI 官方，一个地址加一把密钥。填了就优先用它，没填就用下面的 ChatGPT 应用
   my-api:
-    {title: 自己填的接口, roles: [vision, writer], driver: llm_openai_chat, model: gpt-6.2-sol, model_env: API_TEXT_MODEL, env: [API_KEY, API_BASE_URL], base_url_env: API_BASE_URL, sees_images: true, stream: true}
+    {title: 自己填的接口, roles: [vision, writer], driver: llm_openai_chat, model: gpt-6.2-sol, model_env: API_TEXT_MODEL, env: [API_KEY, API_BASE_URL], base_url_env: API_BASE_URL, sees_images: true}
   my-api-image:
     {title: 自己填的接口（画图）, roles: [image], driver: image_openai, model: gpt-image-2.5-sunburst, model_env: API_IMAGE_MODEL, env: [API_IMAGE_KEY, API_BASE_URL], base_url_env: API_BASE_URL, max_refs: 5, params: {quality: high}, sheet: {"16:9": [2560, 1440], "9:16": [1440, 2560]}}
 

@@ -32,7 +32,7 @@ def ask() -> None:
             switch_off(["API_KEY", "API_BASE_URL"])
     else:
         ask_api(have)
-    print("\n【2】拍视频要一台自己租的显卡电脑，上面跑着 ComfyUI。怎么租、网址在哪，看 配置说明.md 的第 2 步。")
+    print("\n【2】拍视频要一台自己租的显卡电脑，上面跑着 ComfyUI。网址在哪，看 配置说明.md 的第 2 步。")
     kept = "。直接回车就用原来的" if have.get("COMFY_URL") else "。还没租就直接回车，以后再填"
     if url := input(f"把 ComfyUI 的网址贴在这里{kept}：").strip():
         write({"COMFY_URL": url})
