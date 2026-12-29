@@ -197,7 +197,7 @@ uv run python -m app.cli create 产品.jpg --fake
 
 **两台电脑一起改代码**
 
-片子不会在两台电脑之间同步。代码会，靠 GitHub 上的私有仓库：Claude 改工作流，规矩在 [CLAUDE.md](CLAUDE.md)；Codex 改网页，规矩在 [AGENTS.md](AGENTS.md)。网页改好了，跟 Claude 说“合一下网页”。
+片子不会在两台电脑之间同步。代码会，靠这个 GitHub 仓库：Claude 改工作流，规矩在 [CLAUDE.md](CLAUDE.md)；Codex 改网页，规矩在 [AGENTS.md](AGENTS.md)。网页改好了，跟 Claude 说“合一下网页”。
 
 显卡在 AutoDL 上，不用搬。
 
