@@ -27,6 +27,13 @@ export function Brief({ p, card }: CardProps) {
         {brief.resolution && <li>{brief.resolution.toUpperCase()}</li>}
         <li>{talks ? brief.voice || "念出来" : "没有旁白"}</li>
       </ul>
+      {Object.keys(p.models).length > 0 && (
+        <p className="hint">
+          {Object.entries(p.models)
+            .map(([work, name]) => `${work}用 ${name}`)
+            .join("，")}
+        </p>
+      )}
       {Object.values(brief.answers).length > 0 && <p className="clip3">{Object.values(brief.answers).join("；")}</p>}
       {text && (
         <>

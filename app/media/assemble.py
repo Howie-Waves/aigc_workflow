@@ -52,8 +52,8 @@ class _Graph:
 
 
 def compose(out: Path, size: tuple[int, int], fps: float, total_s: float, pieces: list[Piece], overlays: list[Overlay] = [],
-            base: Path | None = None, sound: Sound = Sound()) -> Path:
-    """base：垫在最下面的原片，画面和声音都用它的，pieces 只盖住要换的地方。没有 base 就从空白开始排。"""
+            base: Path | None = None, sound: Sound = Sound(), quality: list[str] | None = None) -> Path:
+    """base：垫在最下面的原片，画面和声音都用它的，pieces 只盖住要换的地方。没有 base 就从空白开始排。quality：后面还要再压一次的，用 ffmpeg.CLEAN。"""
     w, h = size
     g = _Graph()
     if base:
@@ -71,8 +71,8 @@ def compose(out: Path, size: tuple[int, int], fps: float, total_s: float, pieces
         i = g.add("-ss", ffmpeg.seek(first, info.fps), "-t", f"{p.use_to - p.use_from + p.blend_s + 2 / info.fps:.6f}", "-i", p.file)
         chain = [f"[{i}:v]fps={fps}"]
         if any(abs(x - 1) > 0.01 for x in p.gain):
-            chain.append("format=gbrp,colorchannelmixer=rr={}:gg={}:bb={}".format(*p.gain))
-        chain.append(f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos{color},crop={w}:{h},setsar=1,format=yuva420p")
+            chain.append(f"scale=flags={ffmpeg.EXACT}," + "format=gbrp,colorchannelmixer=rr={}:gg={}:bb={}".format(*p.gain))
+        chain.append(f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos+{ffmpeg.EXACT}{color},crop={w}:{h},setsar=1,format=yuva420p")
         if p.blend_s:
             chain.append(f"setpts=PTS-STARTPTS,fade=t=in:st=0:d={p.blend_s:.6f}:alpha=1")
         # 接缝先凑到整帧，不然前一截已经收了、后一截还没到，中间会漏出一帧黑的。
@@ -100,7 +100,7 @@ def compose(out: Path, size: tuple[int, int], fps: float, total_s: float, pieces
     part = out.with_name(f".{out.stem}.part.mp4")
     tags = [] if base else ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
     ffmpeg.run([*g.inputs, "-filter_complex", ";".join(g.chains), "-map", "[video]", "-map", voice, "-frames:v", round(total_s * fps),
-                "-t", f"{total_s:.6f}", *ffmpeg.FINAL, *tags, *ffmpeg.SOUND, "-movflags", "+faststart", part])
+                "-t", f"{total_s:.6f}", *(quality or ffmpeg.FINAL), *tags, *ffmpeg.SOUND, "-movflags", "+faststart", part])
     part.replace(out)
     return out
 

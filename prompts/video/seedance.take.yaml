@@ -11,10 +11,11 @@ shot_name: "镜头 {n}"
 shots: ["镜头 {n} [{from}–{to}] —— {text}", "镜头 {n} [{from}–{to}] —— {text}"]
 between: "硬切。\n"
 stop: "。"
+light: "灯光从头到尾是同一套，方向、软硬、冷暖和高光的亮度在每个镜头里都一样：{text}"          # 接在 style 后面
 task: {multi_shot: "以下面列出的图片顺序作为关键帧，生成一段连贯的视频。", extend: "向后延长 @视频1：从它的最后一帧接着往下拍，人物、产品、光线、运镜的方向和快慢都延续。"}
 text: |
   {{task}}
   {{subjects}}
-  整体风格：{{style}}
+  整体风格：{{style}}{{light}}
   {{shots}}
   声音：{{soundscape}}没有配乐，没有人说话。

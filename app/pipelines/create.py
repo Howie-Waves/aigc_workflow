@@ -2,6 +2,7 @@
 import math
 import re
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
@@ -9,12 +10,15 @@ from PIL import Image
 
 from app import db, policy, settings
 from app.media import assemble, captions, ffmpeg, grid, joins, polish
-from app.pipelines import music, own_script, planner, script
+from app.pipelines import looks as portraits
+from app.pipelines import music, own_script, planner, quality, script
+from app.pipelines.looks import Looks, photo_of
+from app.pipelines.quality import SAME_VIEW, fitting, joined, lineup, mend, spell, wrong
 from app.pipelines.run import Job, Pause, Run, digest
 from app.providers.common import ProviderError, log_detail
 from app.providers.registry import STORAGE, MissingInfo
-from app.schemas import (Brief, Keyframe, Outline, Pictures, ProductCard, ProductCheck, RawNumbers, RepairCheck, Script, Shot, Storyboard, Suggestions, TakePlan, TakeShot,
-                         VideoCaps, VideoMode, VideoRequest)
+from app.schemas import (Brief, Keyframe, Outline, Pictures, ProductCard, RawNumbers, Script, Shot, Storyboard, Suggestions, TakePlan, TakeShot, VideoCaps, VideoMode,
+                         VideoRequest)
 
 PER_SHEET = 9             # 一张分镜图最多几格
 VIDEO = [{"multi_shot"}, {"first_frame"}]       # 先找一段里能有好几个镜头的，没有就一个镜头一段
@@ -58,8 +62,9 @@ def start(r: Run) -> None:
 
 def film(r: Run, card: ProductCard, brief: Brief, board: Storyboard) -> None:
     """有了分镜以后的部分。"""
-    frames = keyframes(r, card, brief, board, *sheets(r, brief, board))
-    finish(r, card, brief, board, frames, clips(r, brief, board, frames))
+    looks = portraits.make(r, card, brief, board)
+    frames = keyframes(r, card, brief, board, looks, *sheets(r, brief, board, looks))
+    finish(r, card, brief, board, frames, clips(r, brief, board, frames, looks))
 
 
 # ---------- 1. 认产品 ----------
@@ -100,11 +105,6 @@ def apply_answers(brief: Brief, card: ProductCard, app: dict, form: dict, fast: 
     limit = app["create"]["strategy"] == "smooth" and not fast
     brief.max_cuts = math.floor(brief.duration_s / app["create"]["cut_every_s"]) if limit else None
     return brief, card
-
-
-def joined(words: list[str]) -> str:
-    """几句话连成一句。模型写的有时自带句号，先去掉。"""
-    return "；".join(w.strip().rstrip("。.；;，,") for w in words)
 
 
 def sheet_grid(count: int) -> str:
@@ -173,7 +173,8 @@ def storyboard(r: Run, card: ProductCard, brief: Brief, head: str, answers: str,
         facts = {"product_card": card.model_dump_json(indent=1), "answers": answers, "shot_count": brief.shot_count}
         images = r.images if r.entry("writer").get("sees_images") else []
         rules = settings.prompt("storyboard/_output.md", **facts, schema=Outline, duration_s=f"{brief.duration_s:g}", language=LANGUAGES.get(brief.language, brief.language),
-                                max_cuts="不限，按上面的创作要求来" if brief.max_cuts is None else f"{brief.max_cuts} 次", speech=settings.prompt("storyboard/speech.md") if talk else "")
+                                max_cuts="不限，按上面的创作要求来" if brief.max_cuts is None else f"{brief.max_cuts} 次", speech=settings.prompt("storyboard/speech.md") if talk else "",
+                                scene_rule=f"最多 {brief.most_scenes} 个，换得越多越散" if brief.most_scenes else "照上面的创作要求来，能少就少", person_rule=person_rule(brief, told=bool(lengths) or brief.mode == "raw"))
         plan = r.ask("storyboard", f"{head}\n\n{rules}", Outline, images,
                      check=lambda b: (tidy(b, lengths) if lengths and len(b.shots) == len(lengths) else b).problems(brief) + (unsaid(b, r.app["script"]) if talk else []))
         if len(plan.shots) != brief.shot_count:
@@ -181,16 +182,22 @@ def storyboard(r: Run, card: ProductCard, brief: Brief, head: str, answers: str,
         tidy(plan, lengths or _scaled([s.duration_s for s in plan.shots], brief.duration_s))
         for s, said in zip(plan.shots, mine.shots if mine else []):
             s.voiceover, s.speaker, s.on_screen_text = said.line, said.speaker, said.caption
-        rules = settings.prompt("storyboard/pictures.md", **facts, storyboard=plan.model_dump_json(indent=1), schema=Pictures, grid=sheet_grid(brief.shot_count), ratio=brief.ratio)
-        drawn = r.ask("storyboard", f"{head}\n\n{rules}", Pictures, images, check=lambda p: [] if len(p.pictures) == brief.shot_count else [f"pictures 要正好 {brief.shot_count} 条"], item="pictures")
+        rules = settings.prompt("storyboard/pictures.md", **facts, storyboard=plan.model_dump_json(indent=1), schema=Pictures, grid=sheet_grid(brief.shot_count), ratio=brief.ratio, photo_count=len(r.images))
+        drawn = r.ask("storyboard", f"{head}\n\n{rules}", Pictures, images, check=lambda p: [f"{k} 要正好 {brief.shot_count} 个" for k in ("pictures", "photos") if len(getattr(p, k)) != brief.shot_count]
+                      + ([f"photos 只能写 1 到 {len(r.images)}"] if any(not 1 <= x <= len(r.images) for x in p.photos) else []), item="pictures")
         if len(drawn.pictures) != brief.shot_count:
             raise ValueError(f"写分镜的模型只写了 {len(drawn.pictures)} 格画面，要 {brief.shot_count} 格。重做一次，或者换一个写分镜的模型")
-        for s, picture in zip(plan.shots, drawn.pictures):
-            s.picture = picture
+        for n, s in enumerate(plan.shots):
+            s.picture, s.photo = drawn.pictures[n], drawn.photos[n] if n < len(drawn.photos) and 1 <= drawn.photos[n] <= len(r.images) else 1
         board = Storyboard(**plan.model_dump(), sheet_prompt=drawn.sheet_prompt)
         return save_board(r.path, board, [f"模型改了两次还有问题：{'；'.join(bad)}"] if (bad := board.problems(brief)) else [])
 
     return Storyboard(**r.step("storyboard", [card, brief, head, answers, lengths, *([mine] if mine else [])], work)["data"])
+
+
+def person_rule(brief: Brief, told: bool) -> str:
+    """要不要人物出镜。told：照用户的脚本、提示词或者别人的视频来的，里面有什么人就是什么人。"""
+    return settings.table("storyboard/person.yaml")["told" if told and brief.person is None else brief.person]
 
 
 def unsaid(board: Outline, rules: dict) -> list[str]:
@@ -225,7 +232,7 @@ def save_board(path, board: Storyboard, notes: list[str] = [], **more) -> dict:
 
 
 # ---------- 4. 九宫格 ----------
-def sheets(r: Run, brief: Brief, board: Storyboard) -> tuple[list[Path], list[list[str]]]:
+def sheets(r: Run, brief: Brief, board: Storyboard, looks: Looks) -> tuple[list[Path], list[list[str]]]:
     """返回分镜图，和图上每一格画的是什么。只改了几格时九宫格照旧，后面单独重画那几格。"""
     row = db.step(r.pid, "storyboard")
     edited = bool(row and row["outputs"].get("edited"))
@@ -242,37 +249,46 @@ def sheets(r: Run, brief: Brief, board: Storyboard) -> tuple[list[Path], list[li
             text = board.sheet_prompt
             if edited or len(board.shots) > PER_SHEET:          # 用户改过分镜，或者一张放不下，就重写这段提示词
                 lines = [f"第 {i} 格：{s.shot_size} / {s.camera}。{s.picture}" + ("（和下一格是同一个连续镜头）" if s.flows_into_next and s is not group[-1] else "") for i, s in enumerate(group, 1)]
+                before = "图片 1 是这条片子的前面几格，光线、色调、人物和场景都照着它；其余的是产品图" if n else "都是产品图"
                 text = r.write("sheet", settings.prompt("storyboard/sheet_prompt.md", grid=sheet_grid(len(group)), ratio=brief.ratio, style=brief.style, shot_count=len(group), shots="\n".join(lines),
-                                                        reference="图片 1 是这条片子的前面几格，光线、色调、人物和场景都照着它；其余的是产品图" if n else "都是产品图"), item=name)
-            r.draw("sheet", text, tuple(r.entry("image")["sheet"][brief.ratio]), r.path(name), [*([r.path("sheet.png")] if n else []), *r.images], item=name)
+                                                        reference="光线和参考图不用写，程序会加在后面。" if looks.files else f"参考图：{before}。把这一点也写进提示词。"), item=name)
+            refs = [*([r.path("sheet.png")] if n else []), *r.images]
+            if looks.files:
+                given = fitting(r, [*([(refs[0], quality.spoken("before"))] if n else []), *portraits.whole(looks), *((p, quality.spoken("photo")) for p in r.images)], 0)
+                text = settings.prompt("looks/sheet.md", sheet_prompt=text, setting=portraits.setting(board, group)) + spell(given, 1, "sheet")
+                refs = [p for p, _ in given]
+            r.draw("sheet", text, tuple(r.entry("image")["sheet"][brief.ratio]), r.path(name), refs, item=name)
             files[name] = name
         return {"files": files, "look": look, "nonce": r.nonce("sheet")}
 
     # 只有画面和景别算数。只改动作、运镜、旁白、字幕、时长，不用重新出图
-    out = r.step("sheet", [look, brief.ratio, brief.style, r.images, board.sheet_prompt], work, gate=lambda o: r.app["gates"]["sheet"])
+    out = r.step("sheet", [look, brief.ratio, brief.style, r.images, board.sheet_prompt] + ([looks.files] if looks.files else []), work, gate=lambda o: r.app["gates"]["sheet"])
     return [r.dir / f for f in out["files"].values()], out["look"]
 
 
 # ---------- 5. 切成每个镜头的画面 ----------
-def keyframes(r: Run, card: ProductCard, brief: Brief, board: Storyboard, pages: list[Path], look: list[list[str]]) -> dict[int, Path]:
+def keyframes(r: Run, card: ProductCard, brief: Brief, board: Storyboard, looks: Looks, pages: list[Path], look: list[list[str]]) -> dict[int, Path]:
     keep = "；".join(card.must_keep) or "照产品图"
     again = {s.index: r.nonce(f"keyframes:{s.index}") for s in board.shots if r.nonce(f"keyframes:{s.index}")}      # 用户点了重画的
     changed = {s.index: [s.shot_size, s.picture] for s, was in zip(board.shots, look) if [s.shot_size, s.picture] != was}      # 用户改了描述的
+    size, around = assemble.out_size(brief.ratio, 1080), {s.index: portraits.near(r, looks, board, s) for s in board.shots}
 
     def redraw(s: Shot, frame: Path) -> Path:
         name = "reframe" if s.index in changed else "enlarge" if tiny(r, frame) else "redraw"
-        prompt = settings.prompt(f"image/{name}.md", shot_size=s.shot_size, picture=s.picture, must_keep=keep) + ("" if name == "reframe" else wrong(r, s.index))
+        extras = fitting(r, around[s.index], 2)
+        prompt = settings.prompt(f"image/{name}.md", shot_size=s.shot_size, picture=s.picture, must_keep=keep) + ("" if name == "reframe" else wrong(r, s.index)) + spell(extras, 3, "draw")
+        refs = [photo_of(r, s), *(p for p, _ in extras)] if extras else r.images
 
         def work():
-            name, size = f"frames/{s.index:02d}-new.png", assemble.out_size(brief.ratio, 1080)
-            out = r.draw("keyframes", prompt, size, r.path(name), [frame, *r.images], item=f"redraw-{s.index}")
+            name = f"frames/{s.index:02d}-new.png"
+            out = r.draw("keyframes", prompt, size, r.path(name), [frame, *refs], item=f"redraw-{s.index}")
             if s.index not in changed and grid.alike(frame, out) < SAME_VIEW:       # 取景变了，跟前后两格就接不上，视频到这里会跳一下。再画一次，留更像的那张
-                second = r.draw("keyframes", f"{prompt}\n\n{settings.prompt('image/_same_view.md')}", size, r.path(f"frames/{s.index:02d}-again.png"), [frame, *r.images], item=f"redraw-{s.index}")
+                second = r.draw("keyframes", f"{prompt}\n\n{settings.prompt('image/_same_view.md')}", size, r.path(f"frames/{s.index:02d}-again.png"), [frame, *refs], item=f"redraw-{s.index}")
                 if grid.alike(frame, second) > grid.alike(frame, out):
                     second.replace(out)
             return {"files": {"frame": name}}
 
-        return r.dir / r.step("keyframes", [frame, r.images, prompt, again.get(s.index, 0)], work, item=f"redraw-{s.index}")["files"]["frame"]
+        return r.dir / r.step("keyframes", [frame, refs, prompt, again.get(s.index, 0)], work, item=f"redraw-{s.index}")["files"]["frame"]
 
     def work():
         frames = {}
@@ -284,73 +300,34 @@ def keyframes(r: Run, card: ProductCard, brief: Brief, board: Storyboard, pages:
         redrawn = [s for s in board.shots if s.index in again or s.index in changed]
         larger = [s for s in board.shots if s not in redrawn and tiny(r, frames[s.index])]
         frames |= dict(zip([s.index for s in redrawn + larger], r.each(lambda s: redraw(s, frames[s.index]), redrawn + larger)))
-        found = dict(zip([s.index for s in board.shots], r.each(lambda s: mend(r, card, s.index, frames[s.index], assemble.out_size(brief.ratio, 1080), picture=s.picture), board.shots)))
+        marks, last = {i: digest(p, looks.files) for i, p in frames.items()}, ((db.step(r.pid, "keyframes") or {}).get("outputs") or {}).get("apart", {})
+        with ThreadPoolExecutor(1) as side:     # 一格一格看的同时，也放在一起比，两边挑出来的毛病一次改掉
+            odd = side.submit(lineup, r, "keyframes", sorted(frames.items()), portraits.setting(board), portraits.whole(looks), brief.ratio == "9:16") if looks.files else None
+
+            def apart(i: int) -> list[str]:
+                """跟别的格放在一起比，这一格哪里对不上。图没变就照上次的说法：只重画一格的时候，不能把别的格也带着改了。"""
+                was = last.get(str(i))
+                return was[1] if was and was[0] == marks[i] else odd.result().get(i, []) if odd else []
+
+            found = dict(zip([s.index for s in board.shots], r.each(lambda s: mend(r, card, s.index, frames[s.index], size, picture=s.picture, photo=photo_of(r, s) if looks.files else None, around=around[s.index],
+                                                                                   more=lambda: apart(s.index)), board.shots)))
+            seen = {i: [marks[i], apart(i)] for i in frames}
         frames = {i: got[0] for i, got in found.items()}
         flagged, fixed = {i: got[1] for i, got in found.items() if got[1]}, {i: got[2] for i, got in found.items() if got[2]}
         notes = [f"第 {'、'.join(str(s.index) for s in larger)} 格单独画了大图，视频会照着它们走，先看一眼"] if larger else []
         notes += [f"第 {s.index} 格是单独重画的" for s in redrawn]
         notes += [f"第 {i} 格画错了，已经自动重画：{joined(diffs)}" for i, diffs in fixed.items()]
         notes += [f"第 {i} 格可能还有问题：{joined(diffs)}。可以重画这一格，也可以直接确认" for i, diffs in flagged.items()]
-        return {"files": {f"{i:02d}": str(p.relative_to(r.dir)) for i, p in frames.items()}, "flagged": list(flagged), "redrawn": sorted({s.index for s in redrawn + larger} | set(fixed)), "notes": notes}
+        return {"files": {f"{i:02d}": str(p.relative_to(r.dir)) for i, p in frames.items()}, "flagged": list(flagged), "apart": seen, "redrawn": sorted({s.index for s in redrawn + larger} | set(fixed)), "notes": notes}
 
-    out = r.step("keyframes", [pages, brief.ratio, again, changed, card.must_keep], work, gate=lambda o: r.app["gates"]["frames"] and bool(o["flagged"] or o["redrawn"]))
+    out = r.step("keyframes", [pages, brief.ratio, again, changed, card.must_keep] + ([looks.files] if looks.files else []), work, gate=lambda o: r.app["gates"]["frames"] and bool(o["flagged"] or o["redrawn"]))
     return {int(i): r.dir / f for i, f in out["files"].items()}
-
-
-SAME_VIEW = 0.8         # 原样放大的都在 0.93 以上，取景变了的在 0.7 以下
-NEAR_VIEW = 0.6         # 改错的时候，手和道具可能要挪地方，放宽一些
-
-
-def wrong(r: Run, name: str | int) -> str:
-    """用户点重画的时候，上一张被挑出了什么毛病。告诉画图的，它才知道改哪里。"""
-    diffs = r.choices.get("faults", {}).get(str(name))
-    return "\n" + settings.prompt("image/_wrong.md", wrong=joined(diffs)) if diffs else ""
 
 
 def tiny(r: Run, frame: Path) -> bool:
     """有的模型画的九宫格不大，切开以后一格比视频还小，钉进视频会糊。这种要每格单独画一张大的。"""
     with Image.open(frame) as img:
         return min(img.size) < r.short_side * 0.9
-
-
-def check(r: Run, card: ProductCard, name: str | int, image: Path, step: str = "keyframes", picture: str = "") -> list[str]:
-    """让看图的模型挑毛病：产品跟产品图比；picture 是这一格本来要画什么，给了就连道具和手一起看。没毛病就是空。"""
-    def work():
-        prompt = settings.prompt("analysis/check_product.md", props=settings.prompt("analysis/_check_props.md", picture=picture) if picture else "", must_keep="；".join(card.must_keep) or "整体样子", schema=ProductCheck)
-        got = r.ask(step, prompt, ProductCheck, [r.images[0], image], role="vision", item=f"check-{name}")
-        return {"diffs": ([] if got.same else got.diffs or ["看着不是同一个产品"]) + (got.props if picture else [])}
-
-    return r.step(step, [image, r.images[0], card.must_keep, *([picture] if picture else [])], work, item=f"check-{name}")["diffs"]
-
-
-def mend(r: Run, card: ProductCard, name: str | int, image: Path, size: tuple[int, int], step: str = "keyframes", picture: str = "") -> tuple[Path, list[str], list[str]]:
-    """检查一张图，有毛病就照着毛病自动重画一次。只画一次，没变好就留原来那张。返回用哪张、还剩什么毛病、改好了什么。"""
-    faults = check(r, card, name, image, step, picture)
-    if not faults or not r.app["auto_redraw"]:
-        return image, faults, []
-    out = image.with_name(f"{image.stem}-fix.png")
-    listed = "\n".join(f"- {x}" for x in faults)
-    prompt = settings.prompt("image/repair.md", wrong=listed, picture=f"这一格要表现的是：{picture}" if picture else "", must_keep="；".join(card.must_keep) or "照产品图")
-
-    def work():
-        r.draw(step, prompt, size, out, [image, *r.images], item=f"fix-{name}")
-        return {"files": {"frame": str(out.relative_to(r.dir))}}
-
-    def compare():                              # 要两张放一起比。单独看新的那张，会挑出一堆原来就有的小毛病
-        got = r.ask(step, settings.prompt("analysis/compare_repair.md", wrong=listed, schema=RepairCheck), RepairCheck, [r.images[0], image, out], role="vision", item=f"check-{name}{FIXED}")
-        return {"diffs": got.left, "worse": got.worse}
-
-    try:
-        r.step(step, [image, r.images, prompt], work, item=f"fix-{name}")
-        after = r.step(step, [image, out, r.images[0], faults], compare, item=f"check-{name}{FIXED}")
-    except ProviderError:                       # 重画是锦上添花，画不成就用原来的，不能让整条片子停下
-        return image, faults, []
-    if after["worse"] or len(after["diffs"]) >= len(faults) or grid.alike(image, out) < NEAR_VIEW:
-        return image, faults, []
-    return out, after["diffs"], [x for x in faults if x not in after["diffs"]]
-
-
-FIXED = "-fix"
 
 
 def usable_caps(r: Run, name: str) -> tuple[VideoCaps, list[str]]:
@@ -370,7 +347,7 @@ def runs_of(plan: TakePlan) -> list[list[TakeShot]]:
     return out
 
 
-def clips(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path]) -> dict:
+def clips(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path], looks: Looks) -> dict:
     """默认能一段出完就一段出完。以后只改了其中几个镜头，就只补拍那几个连续镜头，盖在原来的上面。"""
     main, rules = r.models["video"], r.app["create"]
     caps, notes = usable_caps(r, main)
@@ -426,18 +403,22 @@ def clips(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path]) -> d
                 redone.add(plan.take)
                 lengths.append(plan.generate_s)
                 keep = {"shape": shape, "marks": {str(t.shot): marks[str(t.shot)] for t in plan.shots}}
-                jobs.append(take_job(r, brief, board, frames, plan, item, main, keep, before, wait=bool(before) and before.take in redone))
+                jobs.append(take_job(r, brief, board, frames, looks, plan, item, main, keep, before, wait=bool(before) and before.take in redone))
                 continue
             takes[item] = row["outputs"]
             lengths += [p.generate_s for p in extra if not ready(p)]
             for p in extra:
                 first = p.shots[0].shot
-                jobs.append(take_job(r, brief, board, frames, p, f"patch-{first}", other[first] or main, keep_of(p)))
+                jobs.append(take_job(r, brief, board, frames, looks, p, f"patch-{first}", other[first] or main, keep_of(p)))
                 patches.append(f"patch-{first}")
         r.say(f"  这次要生成 {len(lengths)} 段，一共 {sum(lengths):g} 秒")
         got = r.film("clips", jobs)
         takes |= {k: v for k, v in got.items() if k.startswith("take-")}
-        rough = bumps(r, plans, {f"take-{p.take}": takes[f"take-{p.take}"]["file"] for p in plans}, {p: got[p] for p in patches})
+        if r.edit.get("tame_light"):
+            takes = {k: v | {"file": evened(r, next(p for p in plans if k == f"take-{p.take}"), v["file"], frames)} for k, v in takes.items() if any(k == f"take-{p.take}" for p in plans)}
+            got = got | {k: got[k] | {"file": evened(r, TakePlan(**got[k]["patch"]), got[k]["file"], frames)} for k in patches}
+        shot_in = {f"take-{p.take}": takes[f"take-{p.take}"]["file"] for p in plans}
+        rough = bumps(r, plans, shot_in, {p: got[p] for p in patches}) + drifts(r, brief, board, looks, plans, shot_in, {p: got[p] for p in patches})
         out = r.data("plan.json", {"takes": [p.model_dump() for p in plans], "patches": [got[p]["patch"] for p in patches]}, notes=notes + rough)
         files = {f"take-{p.take}": takes[f"take-{p.take}"]["file"] for p in plans} | {p: got[p]["file"] for p in patches}
         return out | {"files": out["files"] | files, "clips": files}
@@ -445,8 +426,17 @@ def clips(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path]) -> d
     return r.step("clips", [plans, look, marks], work, gate=lambda o: r.app["gates"]["clips"])
 
 
+def evened(r: Run, plan: TakePlan, file: str, frames: dict[int, Path]) -> str:
+    """拍出来忽然闪白的地方，照分镜图压回去。没有闪白就用原来的。"""
+    clip = r.dir / file
+    how = joins.tame(ffmpeg.read(clip), ffmpeg.probe(clip).fps, [[(t.at_s, joins.white(joins.small(frames[t.shot]))) for t in part] for part in runs_of(plan)])
+    if how.min() > 0.9:
+        return file
+    return str(ffmpeg.press(clip, r.path(file.replace(".mp4", "-even.mp4")), how, joins.KNEE).relative_to(r.dir))
+
+
 def bumps(r: Run, plans: list[TakePlan], takes: dict[str, str], patches: dict[str, dict]) -> list[str]:
-    """没打算切、画面却跳了一下，或者叠了影的地方。视频模型偶尔会这样，数出来告诉用户，由他决定要不要重拍。"""
+    """没打算切、画面却跳了一下，叠了影，或者忽亮忽暗的地方。视频模型偶尔会这样，数出来告诉用户，由他决定要不要重拍。"""
     begin, small = {t.shot: t.start_s for p in plans for t in p.shots}, {n: TakePlan(**p["patch"]) for n, p in patches.items()}
     covered = {t.shot for p in small.values() for t in p.shots}
     found = []
@@ -454,7 +444,8 @@ def bumps(r: Run, plans: list[TakePlan], takes: dict[str, str], patches: dict[st
         clip, cuts = r.dir / file, [t.at_s for t in plan.shots if t.cut_in]
         info = ffmpeg.probe(clip)
         big = ffmpeg.read(clip, 360 if info.width < info.height else 640, every=2)
-        for what, times in (("多跳了一下", joins.jumps(ffmpeg.read(clip), info.fps)), ("叠了影", joins.doubles(big, info.fps / 2))):
+        whole = ffmpeg.read(clip)
+        for what, times in (("多跳了一下", joins.jumps(whole, info.fps)), ("忽亮忽暗", joins.flares(whole, info.fps)), ("叠了影", joins.doubles(big, info.fps / 2))):
             for t in times:
                 if plan.use_from + 0.1 < t < plan.use_to - 0.1 and all(abs(t - c) > 0.25 for c in cuts):
                     at = begin[plan.shots[0].shot] + t - plan.use_from
@@ -466,6 +457,21 @@ def bumps(r: Run, plans: list[TakePlan], takes: dict[str, str], patches: dict[st
     return [f"{where}。看着不顺，就点开第 {'、'.join(map(str, sorted({n for _, n, _ in found})))} 个镜头重拍"]
 
 
+def drifts(r: Run, brief: Brief, board: Storyboard, looks: Looks, plans: list[TakePlan], takes: dict[str, str], patches: dict[str, dict]) -> list[str]:
+    """拍出来以后，每个镜头的前半和后半各看一眼，跟标准像和别的镜头比。对不上的只提醒，要不要重拍由用户定。"""
+    if not looks.files:
+        return []
+    views: dict[int, list[Path]] = {}
+    for name, plan, file in [*((f"take-{p.take}", p, takes[f"take-{p.take}"]) for p in plans), *((n, TakePlan(**p["patch"]), p["file"]) for n, p in patches.items())]:       # 补拍的在后面，盖掉原来的
+        ends = [*(t.at_s for t in plan.shots[1:]), plan.use_to]
+        views |= {t.shot: [ffmpeg.frame(r.dir / file, t.at_s + (end - t.at_s) * x, r.path(f"clips/look-{t.shot}-{n}.png")) for n, x in enumerate((0.2, 0.8), 1)] for t, end in zip(plan.shots, ends)}
+    try:
+        odd = lineup(r, "clips", [(i, p) for i in sorted(views) for p in views[i]], portraits.setting(board), portraits.whole(looks), brief.ratio == "9:16")
+    except ProviderError:                       # 只是提醒，问不成就算了，片子已经拍好了
+        return []
+    return [f"第 {i} 个镜头：{joined(what)}。看着别扭，就点开它重拍" for i, what in sorted(odd.items())]
+
+
 def tidy_run(board: Storyboard) -> Storyboard:
     """从整条分镜里拿出来的几个镜头，最后一个不再连着后面。序号不能动。"""
     last = board.shots[-1]
@@ -473,7 +479,7 @@ def tidy_run(board: Storyboard) -> Storyboard:
     return board
 
 
-def take_job(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path], plan: TakePlan, item: str, name: str, keep: dict, before: TakePlan | None = None,
+def take_job(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path], looks: Looks, plan: TakePlan, item: str, name: str, keep: dict, before: TakePlan | None = None,
              wait: bool = False) -> Job:
     """before：要接着它往下拍的上一段。wait：上一段这次也要重做，得等它做完。"""
     previous = f"take-{before.take}" if before else None
@@ -482,7 +488,7 @@ def take_job(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path], p
         return r.dir / db.step(r.pid, "clips", previous)["outputs"]["file"]
 
     def request() -> VideoRequest:
-        return take_request(r, brief, board, frames, plan, item, name, tail_of(r, last_clip(), before, plan, name) if before else None)
+        return take_request(r, brief, board, frames, looks, plan, item, name, tail_of(r, last_clip(), before, plan, name) if before else None)
 
     return Job(item=item, inputs=lambda: [plan, keep, name, r.nonce("clips"), r.resolution, brief.ratio, last_clip() if before else None],
                request=request, out=r.path(f"clips/{item}.mp4"), model=name, least_s=plan.use_to, keep=keep, after=previous if wait else None)
@@ -494,7 +500,7 @@ def tail_of(r: Run, clip: Path, before: TakePlan, plan: TakePlan, name: str) -> 
     return ffmpeg.cut(clip, r.path(f"clips/lead-{plan.take}.mp4"), before.use_to - lead, before.use_to)
 
 
-def take_request(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path], plan: TakePlan, item: str, name: str, lead: Path | None) -> VideoRequest:
+def take_request(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path], looks: Looks, plan: TakePlan, item: str, name: str, lead: Path | None) -> VideoRequest:
     caps, style = r.caps(name), r.entry("video", name)["prompt"]
     common = {"duration_s": plan.generate_s, "resolution": r.resolution, "ratio": brief.ratio, "audio": True}
     following = frames.get(plan.shots[-1].shot + 1) if plan.pin_end else None
@@ -510,20 +516,22 @@ def take_request(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path
         script.give_lines(items, board, lambda text: own_script.talk_s(text, r.app["script"]))
     voices = r.app["voices"]
     pins = [(t.at_s, frames[t.shot], t.shot) for t in plan.shots] + ([(plan.use_to, following, plan.shots[-1].shot + 1)] if following else [])
-    if caps.pins_keyframes:                     # 分镜图钉在时间点上，提示词里看不见它们，只提产品图
-        chosen, refs = [], r.images[:caps.max_ref_images]
-    else:                                       # 分镜图只能按顺序当参考图给，至少留一张的位置给产品图
+    real = portraits.filming(r, looks, [s for s in board.shots if s.index in {t.shot for t in plan.shots}])
+    if caps.pins_keyframes:                     # 分镜图钉在时间点上，提示词里看不见它们，只提产品和人的标准像
+        chosen, real = [], real[:caps.max_ref_images]
+    else:                                       # 分镜图只能按顺序当参考图给，至少留一张的位置给产品
         room = caps.max_ref_images - 1
         starts = {s.marks[0][0] for s in items}
         chosen = pins if len(pins) <= room else [p for p in pins if p[0] in starts][:room]
-        refs = [p[1] for p in chosen] + r.images[:caps.max_ref_images - len(chosen)]
+        real = real[:caps.max_ref_images - len(chosen)]
+    refs = [p[1] for p in chosen] + [p for _, p in real]
     names = [f"{layout.picture(n)}：第 {shot} 格，也就是 {layout.clock(at)} 那一刻的画面" for n, (at, _, shot) in enumerate(chosen, 1)]
-    names += [f"{layout.picture(n)}：产品图" for n in range(len(chosen) + 1, len(refs) + 1)]
+    names += [f"{layout.picture(n)}：{what}" for n, (what, _) in enumerate(real, len(chosen) + 1)]
     names += [f"{layout.rules['video'].format(n=1)}：上一段的结尾，接着它往下拍"] if lead else []
     # 画面可能重画过，跟分镜的文字对不上。写提示词的模型得看着真正要用的画面写，不然视频走到那一格会跳一下
     seen = [p for _, p, _ in pins] if r.entry("writer").get("sees_images") else []
     told = settings.prompt("video/_look.md", which="，".join(f"第 {n} 张是第 {shot} 格" for n, (_, _, shot) in enumerate(pins, 1))) if seen else ""
-    written = script.ask_script(lambda p, s, check=None: r.ask("clips", p, s, seen, check=check, item=item), f"video/{style}.take.md", layout, items, names, look=told)
+    written = script.ask_script(lambda p, s, check=None: r.ask("clips", p, s, seen, check=check, item=item), f"video/{style}.take.md", layout, items, names, look=told, setting=portraits.setting(board) or "照每一格写的来")
     return VideoRequest(mode=mode, prompt=layout.compose(written, items, mode, [(n, at) for n, (at, _, _) in enumerate(chosen, 1)], voice=voices.get(brief.voice) or next(iter(voices.values()))),
                         ref_images=refs, lead_in=lead,
                         keyframes=[Keyframe(at_s=at, image=p) for at, p, _ in pins] if caps.pins_keyframes else [], **common)
@@ -657,7 +665,7 @@ def export(r: Run, brief: Brief, parts: list[assemble.Piece], total: float, text
     done = False
     if edit["motion"]:
         try:
-            assemble.compose(base, size, edit["fps"], total, parts, sound=sound)
+            assemble.compose(base, size, edit["fps"], total, parts, sound=sound, quality=ffmpeg.CLEAN)
             polish.film(base, final, texts, polish.cuts_for(base, cuts, total), plates, r.path("edit/page"))
             done = True
         except ffmpeg.MediaError as e:

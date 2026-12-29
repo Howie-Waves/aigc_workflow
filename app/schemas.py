@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from enum import StrEnum
 from pathlib import Path
 from typing import Literal
@@ -42,9 +43,15 @@ class Brief(BaseModel):
     script: str | None = None                   # 新增。script：脚本原文
     speak: bool | None = None                   # 新增：旁白和台词要不要念出来。空着就是自带脚本的念，其他的不念
     subtitles: bool | None = None               # 新增：旁白和台词要不要打成字幕。空着同上
+    person: bool | None = None                  # 新增：要不要人物出镜。false 是不露脸，最多露手。空着让 AI 定
     voice: str = ""                             # 新增：用哪种声音念，名字见 config/app.yaml 的 voices。空着用第一种
     resolution: str | None = None               # 新增：拍多清晰，成片也是这么大。能选的见 config/app.yaml 的 video.resolutions，空着用默认的
     review: bool | None = None                  # 新增：true 逐步确认，false 一键完成。空着用默认的
+
+    @property
+    def most_scenes(self) -> int | None:
+        """最多几个场景。换得越多，光线和布置越难对上。用户自己定了场景的、照别人的视频重拍的，不限制。"""
+        return math.ceil(self.duration_s / 10) if self.mode in ("auto", "guided") and self.max_cuts is not None else None
 
     @property
     def talks(self) -> bool:
@@ -79,12 +86,36 @@ class Shot(BaseModel):
     joint_to_next: Literal["cut_away", "match_action", "end"] = "cut_away"
     flows_into_next: bool = False               # 新增：和下一个镜头之间不切，一个运镜连过去
     bridge: str = ""                            # 新增：靠什么接到下一个镜头（没做完的动作、运镜方向、遮挡、对得上的形状）
+    scene: int = 1                              # 新增：在第几个场景，从 1 数
+    people: list[str] = []                      # 新增：画面里有谁，写 cast 里的名字。只露手的也算
+    photo: int = 1                              # 新增：拍到的这一面，第几张产品图看得最清楚，从 1 数
+
+
+class Scene(BaseModel):
+    """新增。一个地方。同一个场景里，布置和光线从头到尾不变。"""
+    name: str                                   # 例如“窗边书桌”
+    place: str                                  # 台面、背景、道具，各在哪
+    light: str                                  # 主光从哪来、多高、软硬、颜色；暗部多暗；产品上的高光在哪、多亮
+
+
+class Person(BaseModel):
+    """新增。出镜的人。从头到尾同一张脸、同一身衣服。"""
+    name: str                                   # 分镜里怎么叫 TA
+    look: str                                   # 年龄段、长相、发型、衣服、手，写到能照着画
+    face: bool = True                           # 露不露脸。false 是只露手
+
+
+MOVING_LIGHT = re.compile(r"(光|高光|反光|光带|光斑|光影|亮边)[^，。；、]{0,12}(扫过|滑过|掠过|滑动|划过|游走|流动|移动|闪烁|闪过|滑向|扫向|向.{1,3}滑)")
 
 
 class Outline(BaseModel):
     """新增。分镜分两次写，每次都短：先写这一份，定节奏、运镜和衔接，画面只有一句话。"""
     title: str
     concept: str
+    scenes: list[Scene] = []                    # 新增。以前做的分镜没有这几样
+    cast: list[Person] = []                     # 新增
+    views: list[str] = []                       # 新增：产品的定妆照画哪四个角度
+    size: str = ""                              # 新增：产品真实多大，拿手或常见的东西比着说
     shots: list[Shot] = Field(min_length=1)
 
     def problems(self, brief: Brief) -> list[str]:
@@ -101,6 +132,31 @@ class Outline(BaseModel):
                 out.append(f"硬切了 {cuts} 次，太碎了，最多 {brief.max_cuts} 次。把同一个场景里只是远近或角度不同的相邻镜头改成 flows_into_next: true")
             if missing := [str(s.index) for s in self.shots[:-1] if not s.bridge.strip()]:
                 out.append(f"镜头 {'、'.join(missing)} 没写 bridge，要写清靠什么接到下一个镜头")
+        return out + self._scattered(brief)
+
+    def _scattered(self, brief: Brief) -> list[str]:
+        """场景、光线、人物前后会对不上的地方。"""
+        out, free, names = [], brief.mode in ("auto", "guided"), {p.name for p in self.cast}      # free：场景和动作都是模型自己想的，管得严一点
+        if not self.scenes:
+            out.append("scenes 至少写一个")
+        elif free and (most := brief.most_scenes) and len(self.scenes) > most:
+            out.append(f"用了 {len(self.scenes)} 个场景，太散了，最多 {most} 个")
+        if odd := [str(s.index) for s in self.shots if self.scenes and not 1 <= s.scene <= len(self.scenes)]:
+            out.append(f"镜头 {'、'.join(odd)} 的 scene 写错了，只有 {len(self.scenes)} 个场景，从 1 数")
+        if odd := [str(a.index) for a, b in zip(self.shots, self.shots[1:]) if a.flows_into_next and a.scene != b.scene]:
+            out.append(f"镜头 {'、'.join(odd)} 跟下一个是连着拍的，scene 要一样")
+        if odd := [str(s.index) for s in self.shots if set(s.people) - names]:
+            out.append(f"镜头 {'、'.join(odd)} 的 people 里有 cast 没写的人")
+        if len(self.views) != 4:
+            out.append("views 要正好四个")
+        if not self.size.strip():
+            out.append("size 没写")
+        if free and (odd := [str(s.index) for s in self.shots if MOVING_LIGHT.search(f"{s.picture}。{s.motion}。{s.camera}。{s.bridge}")]):
+            out.append(f"镜头 {'、'.join(odd)} 写了光在动。光从头到尾不变，换成别的东西在动")
+        if free and brief.person and sum(any(p.face and p.name in s.people for p in self.cast) for s in self.shots) < (least := math.ceil(len(self.shots) / 3)):
+            out.append(f"要有人物露脸出镜，至少 {least} 个镜头里有 TA，写进 cast 和 people")
+        if brief.person is False and any(p.face for p in self.cast):
+            out.append("说好了不露脸，cast 里只能有手，face 写 false")
         return out
 
     def runs(self) -> list[list[Shot]]:
@@ -125,6 +181,7 @@ class Outline(BaseModel):
 class Pictures(BaseModel):
     """新增。再写这一份：照着定好的节奏，把每一格画什么写细。"""
     pictures: list[str]
+    photos: list[int] = []                      # 每一格照哪张产品图
     sheet_prompt: str
 
 
@@ -276,6 +333,7 @@ class TakeScript(BaseModel):
     summary: str = ""
     shots: list[str]                            # 每个连续镜头一段话，按顺序
     soundscape: str = ""                        # 环境音和动作音
+    light: str = ""                             # 整段锁死的那套光
 
 
 class Suggestions(BaseModel):
@@ -287,6 +345,17 @@ class ProductCheck(BaseModel):
     same: bool
     diffs: list[str] = []                       # 产品哪里不一样
     props: list[str] = []                       # 道具、手哪里画错了。没让看就空着
+
+
+class Odd(BaseModel):
+    shot: int                                   # 第几格
+    kind: Literal["light", "product", "person", "place"]
+    what: str                                   # 现在是什么样，该是什么样
+
+
+class LineupCheck(BaseModel):
+    """所有画面排在一起看，前后对不上的。"""
+    odd: list[Odd] = []
 
 
 class RepairCheck(BaseModel):

@@ -19,8 +19,11 @@ export type ProductCard = S["ProductCard"];
 export type SourceShot = S["SourceShot"];
 export type Still = S["Still"];
 export type BriefChange = S["BriefChange"];
+export type Role = S["Role"];
+/** 用户挑的模型：哪个位置 → 模型的名字。没挑的不带，后端用默认的。 */
+export type Picked = Partial<Record<"vision" | "writer" | "image" | "video", string>>;
 /** 只带用户选过的，没带的由后端用默认值。 */
-export type NewProject = Pick<S["NewProject"], "kind" | "assets" | "source_rights"> & { brief?: BriefChange };
+export type NewProject = Pick<S["NewProject"], "kind" | "assets" | "source_rights"> & { brief?: BriefChange; models?: Picked };
 
 const http = createClient<paths>({ baseUrl: API_BASE });
 
@@ -64,6 +67,7 @@ const at = (pid: string) => ({ params: { path: { pid } } });
 export const api = {
   health: () => ask(http.GET("/api/health")),
   options: () => ask(http.GET("/api/options")),
+  models: () => ask(http.GET("/api/models")),
   projects: (offset = 0) => ask(http.GET("/api/projects", { params: { query: { limit: 24, offset } } })),
   project: (pid: string) => ask(http.GET("/api/projects/{pid}", at(pid))),
 

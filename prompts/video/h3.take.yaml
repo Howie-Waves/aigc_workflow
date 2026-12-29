@@ -4,7 +4,8 @@ clock: "{m:02d}:{s:06.3f}"                      # 时间写成 00:03.500
 picture: "<Picture {n}>"
 video: "<Video {n}>"
 subject: "<Subject {n}> is {text}"
-keep: "<Subject {n}> (appears in {shots}): fully_preserved - the identity, shape, proportions, colours, materials and label stay exactly as defined."
+keep: "<Subject {n}> (appears in {shots}): fully_preserved - the identity, shape, proportions, colours, materials and label stay exactly as defined in every frame, from every angle and after every cut."
+light: " One fixed lighting setup holds from the first frame to the last, with the same direction, softness, colour and highlight brightness in every shot: {text}"      # 接在 style 后面
 panel: "<Picture {n}> is the keyframe of [Shot {shot}] at {at}."                 # 分镜图只能当参考图给的时候才用
 keep_panel: "<Picture {n}> ([Shot {shot}] keyframe): fully_preserved - the composition, framing and lighting are retained."
 shot_name: "[Shot {n}]"
@@ -33,7 +34,7 @@ text: |
   {{keeps}}
 
   detailed_description:
-  {{style}}
+  {{style}}{{light}}
   {{shots}}
 
   overall_soundscape:

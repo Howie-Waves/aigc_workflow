@@ -39,7 +39,14 @@ def _storyboard(prompt: str) -> dict:
         "motion": "水波正在向外荡开", "duration_s": lengths[i], "voiceover": f"第 {i + 1} 句旁白", "sfx": "水声", "on_screen_text": f"第 {i + 1} 句字幕" if i % 3 == 0 else "",
         "joint_to_next": "end" if i == count - 1 else "match_action" if i % 4 == 3 else "cut_away", "flows_into_next": i % 2 == 0 and i // 2 < joined and i < count - 1,
         "bridge": "" if i == count - 1 else "水波荡开的方向一致"} for i in range(count)]
-    return {"title": "假模型的分镜", "concept": "空跑用", "shots": shots}
+    # 按要求来：前一半在一个地方，后一半在另一个地方；要人物的，隔一个镜头有一个人
+    two = count > 3 and _number(r"最多 (\d+) 个，换得越多越散", prompt, 2) > 1
+    turn = next((i for i in range(count // 2, count) if not shots[i - 1]["flows_into_next"]), None) if two else None
+    for i, s in enumerate(shots):
+        s["scene"], s["people"] = 2 if turn and i >= turn else 1, ["小样"] if "一定要有人物露脸" in prompt and i % 2 == 0 else []
+    scenes = [{"name": f"样品间{n}", "place": "浅灰石台，后面是素色墙", "light": "左上方一盏柔光灯，偏冷，高光窄而柔和"} for n in range(1, 3 if turn else 2)]
+    return {"title": "假模型的分镜", "concept": "空跑用", "scenes": scenes, "cast": [{"name": "小样", "look": "二十多岁，黑色短发，米色毛衣", "face": True}] if shots[0]["people"] else [],
+            "views": ["正面平视", "侧前方 45 度", "正侧面", "斜上方俯拍"], "size": "立着比成年人的手掌矮一点", "shots": shots}
 
 
 def _tags(prompt: str, count: int) -> list[list[str]]:
@@ -58,13 +65,15 @@ SAMPLES = {
     "ProductCard": lambda p, n: {"name": "样品精华液", "category": "护肤", "look": "圆柱形磨砂玻璃瓶，银色泵头", "label_text": ["SAMPLE"], "must_keep": ["银色泵头", "磨砂瓶身", "白色标签"],
                                  "real_size": None, "selling_point_ideas": ["磨砂瓶身", "按压泵头", "小巧好带"], "unsure": ["标签下面一行小字看不清"]},
     "Outline": lambda p, n: _storyboard(p),
-    "Pictures": lambda p, n: {"pictures": [f"第 {i + 1} 格：产品立在石台上，水面映着光" for i in range(int(_number(r"pictures 正好 (\d+) 条", p, 9)))], "sheet_prompt": f"{re.search(r'[0-9]x[0-9]', p)[0]} 等分网格。空跑用的九宫格"},
-    "TakeScript": lambda p, n: {"style": "Soft cool daylight, clean premium commercial look.", "subjects": ["the frosted glass serum bottle in <Picture 1>, with a silver pump"],
+    "Pictures": lambda p, n: {"pictures": [f"第 {i + 1} 格：产品立在石台上，水面映着光" for i in range(int(_number(r"pictures 正好 (\d+) 条", p, 9)))], "photos": [1] * int(_number(r"photos 正好 (\d+) 个数", p, 9)),
+                               "sheet_prompt": f"{re.search(r'[0-9]x[0-9]', p)[0]} 等分网格。空跑用的九宫格"},
+    "TakeScript": lambda p, n: {"style": "Clean premium commercial look.", "light": "A soft cool key light from the upper left.", "subjects": ["the frosted glass serum bottle in <Picture 1>, with a silver pump"],
                                 "summary": "The bottle is revealed on a wet stone.", "soundscape": "Gentle water ripples.",
                                 "shots": [f"a close view of <Subject 1>, water already rippling outward, a slow small push-in (take {i + 1})." + "".join(f" {t}." for t in tags)
                                           for i, tags in enumerate(_tags(p, int(_number(r"正好 (\d+) 段", p, 1))))]},
-    "Suggestions": lambda p, n: {"audience": ["换季皮肤干的上班族", "刚开始护肤的学生", "常出差、要带小瓶的人"], "hook": ["水滴落下砸开水面", "手从画外按下泵头", "一束光扫过瓶身"]},
+    "Suggestions": lambda p, n: {"audience": ["换季皮肤干的上班族", "刚开始护肤的学生", "常出差、要带小瓶的人"], "hook": ["水滴落下砸开水面", "手从画外按下泵头", "水雾散开，瓶子露出来"]},
     "RepairCheck": lambda p, n: {"left": [], "worse": []},
+    "LineupCheck": lambda p, n: {"odd": []},
     "MusicIdea": lambda p, n: {"tags": "instrumental, dry run", "bpm": 120, "key": "C major"},
     "ProductCheck": lambda p, n: {"same": True, "diffs": []},
     "Script": lambda p, n: {"shots": [_script_shot(x) for x in p.split("脚本：\n", 1)[1].split("\n\nJSON 的格式")[0].splitlines() if x.strip()], "notes": "", "fast_cuts": False},

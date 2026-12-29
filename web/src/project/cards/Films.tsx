@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { fileUrl } from "../../api/client";
+import { fileUrl, type Project } from "../../api/client";
 import { cx, trim } from "../../ui/format";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/icons";
@@ -20,6 +20,33 @@ function Grid({ count, ratio }: { count: number; ratio: string }) {
 }
 
 const count = (p: CardProps["p"]) => p.storyboard?.shots.length ?? p.brief.shot_count;
+
+/** 定妆照：产品、人物、场景一样一张。 */
+export function Looks({ p, card }: CardProps) {
+  const [big, setBig] = useState<Project["looks"][number]>();
+  if (!p.looks.length) return <Grid count={4} ratio={p.ratio} />;
+  return (
+    <>
+      <ul className={cx("looks", p.ratio === "16:9" ? "wide" : "tall")}>
+        {p.looks.map((x) => (
+          <li key={x.url}>
+            <button className={cx("zoom", card.now.status === "running" && "redoing")} onClick={() => setBig(x)} aria-label={`放大看${x.title}`}>
+              <img src={fileUrl(x.url, { w: 640 })} alt={`${x.title}的定妆照`} />
+              <Icon name="zoom" />
+            </button>
+            {x.title}
+          </li>
+        ))}
+      </ul>
+      <Notes card={card} />
+      {big && (
+        <Dialog title={big.title} wide onClose={() => setBig(undefined)}>
+          <img className="whole" src={fileUrl(big.url)} alt={`${big.title}的定妆照`} />
+        </Dialog>
+      )}
+    </>
+  );
+}
 
 export function Sheet({ p, card }: CardProps) {
   const [big, setBig] = useState<string>();

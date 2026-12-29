@@ -10,6 +10,8 @@ import numpy as np
 
 DRAFT = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p"]      # 中间文件，画质留足
 FINAL = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"]
+CLEAN = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "4", "-pix_fmt", "yuv420p"]       # 后面还要再压一次的：几乎不压。不然平整的灰底每压一次就偏一点色
+EXACT = "accurate_rnd+full_chroma_int+full_chroma_inp"                                      # 颜色换算不许取整偷懒，原因同上
 SOUND = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
 SILENCE = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
 
@@ -95,6 +97,37 @@ def frame(src: Path, at_s: float, out: Path) -> Path:
     run(["-ss", seek(min(round(at_s * info.fps), last), info.fps), "-i", src, "-frames:v", 1, out])
     if not out.exists():
         raise MediaError(f"{src.name} 的第 {at_s:g} 秒截不出图")
+    return out
+
+
+def press(src: Path, out: Path, how: np.ndarray, knee: float) -> Path:
+    """逐帧压高光：比 knee 亮的部分，超出多少乘以 how。别的颜色和声音不动。"""
+    info, side = probe(src), out.with_suffix(".part.mp4")
+    # 解码和编码都交给 FFmpeg，照原片的颜色标记来；OpenCV 不认这个标记，读出来会偏色
+    marked = "bt709" in _call("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_space", "-of", "csv=p=0", src]).decode()
+    matrix, tags = ("bt709", ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]) if marked else ("bt601", [])
+    quiet, raw = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y"], ["-f", "rawvideo", "-pix_fmt", "rgb24"]
+    back = subprocess.Popen([*quiet, "-i", str(src), "-map", "0:v:0", "-vf", f"scale=in_color_matrix={matrix}:flags={EXACT}", "-fps_mode", "passthrough", *raw, "-"], stdout=subprocess.PIPE)
+    fwd = subprocess.Popen([*quiet[:4], "-y", *raw, "-s", f"{info.width}x{info.height}", "-r", str(info.fps), "-i", "-",
+                            "-vf", f"scale=out_color_matrix={matrix}:out_range=tv:flags={EXACT}", *CLEAN, *tags, str(side)], stdin=subprocess.PIPE)
+    try:
+        for k in how:
+            data = back.stdout.read(info.width * info.height * 3)
+            if len(data) < info.width * info.height * 3:
+                break
+            if k < 0.995:
+                f = np.frombuffer(data, np.uint8).reshape(info.height, info.width, 3).astype(np.float32)
+                y = f @ np.array([0.299, 0.587, 0.114], np.float32)
+                data = np.clip(f * np.where(y > knee, (knee + (y - knee) * k) / np.maximum(y, 1), 1)[..., None] + 0.5, 0, 255).astype(np.uint8).tobytes()
+            fwd.stdin.write(data)
+    finally:
+        back.stdout.close()
+        fwd.stdin.close()
+        codes = back.wait(), fwd.wait()
+    if codes[1]:
+        raise MediaError(f"{src.name} 压高光失败")
+    run(["-i", side, "-i", src, "-map", "0:v", "-map", "1:a?", "-c", "copy", out])
+    side.unlink()
     return out
 
 

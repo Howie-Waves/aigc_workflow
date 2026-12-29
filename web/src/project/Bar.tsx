@@ -8,6 +8,7 @@ import { Icon } from "../ui/icons";
 /** 停下来时问用户什么。没列出来的步骤用最后那一句，后端多一道关也不会卡住。 */
 const ASK: Record<string, { ask: string; yes: string; again?: string }> = {
   storyboard: { ask: "分镜改好了，再看一眼", yes: "满意，接着做" },
+  looks: { ask: "后面每个镜头的产品、人和光线都照着这几张来，像不像？", yes: "像，接着画", again: "重画一套" },
   sheet: { ask: "这些画面行不行？满意就拍成视频，拍一次要几分钟", yes: "满意，开始拍", again: "重画一张" },
   keyframes: { ask: "有的格子要你看一眼。哪格不像，点开它单独重画", yes: "满意，开始拍" },
   proof: { ask: "换成这样行不行？满意就换整条视频", yes: "满意，开始换", again: "全部重画" },

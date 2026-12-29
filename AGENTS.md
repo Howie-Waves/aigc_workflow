@@ -75,7 +75,7 @@ curl -s -X POST http://127.0.0.1:8000/api/projects -H 'content-type: application
 先看 [web/README.md](web/README.md)，里面有文件分工和五条规矩。最要紧的：
 
 - 请求都走 `web/src/api/client.ts`，页面里不直接用 `fetch`。
-- 能选什么都从 `/api/options` 拿，不写死。
+- 能选什么都从 `/api/options` 拿，能用哪些模型从 `/api/models` 拿，不写死。
 - 出错时原样显示后端给的 `detail`。
 - 页面上不出现 ComfyUI、工作流、节点名、服务器地址、模型的内部名字。
 - 产品要“小而美”：主打一键完成，页面上的话短、好懂，不堆功能。

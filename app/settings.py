@@ -49,6 +49,11 @@ def fill(text: str, values: dict, where: str = "提示词") -> str:
     return re.sub(r"\{\{(\w+)\}\}", put, text)
 
 
+def table(name: str) -> dict:
+    """取 prompts/ 里的一份 yaml。"""
+    return yaml.safe_load((ROOT / "prompts" / name).read_text(encoding="utf-8"))
+
+
 def prompt(name: str, **values) -> str:
     """取 prompts/ 里的一段，填好变量。"""
     return fill((ROOT / "prompts" / name).read_text(encoding="utf-8"), values, f"prompts/{name}").strip()

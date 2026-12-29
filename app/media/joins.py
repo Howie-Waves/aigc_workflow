@@ -5,6 +5,9 @@ import cv2
 import numpy as np
 from PIL import Image
 
+LIGHT = np.array([0.299, 0.587, 0.114], np.float32)
+KNEE, TOP = 180.0, 215.0         # 压高光只动比 KNEE 亮的；比 TOP 亮就算发白
+
 
 def motion(frames: np.ndarray) -> np.ndarray:
     """每一帧画面整体往哪动、动多快，和推近拉远的速度。单位是画面宽度的百分之几。"""
@@ -96,6 +99,45 @@ def jumps(v: np.ndarray, fps: float) -> list[float]:
     change = np.abs(np.diff(v.astype(np.float32).mean(axis=3), axis=0)).mean(axis=(1, 2))
     near = [np.median(np.r_[change[max(0, i - 6):i], change[i + 1:i + 7]]) for i in range(len(change))]
     return [(i + 1) / fps for i, c in enumerate(change) if c > 9 and c > 3 * near[i]]
+
+
+def flares(v: np.ndarray, fps: float, rise: float = 0.1) -> list[float]:
+    """画面在第几秒忽然亮成一片白、一秒之内又暗回去。数的是亮得发白的地方占多大，前后都少、就中间多。"""
+    white = (v.astype(np.float32) @ LIGHT > 228).mean(axis=(1, 2))
+    white = np.convolve(np.pad(white, 2, mode="edge"), np.ones(5) / 5, "valid")
+    marks, reach, out = [0, *(round(t * fps) for t in jumps(v, fps)), len(v)], round(fps), []
+    for a, b in zip(marks, marks[1:]):          # 切到别的画面，亮度本来就会变，所以只在两刀之间比
+        part = white[a:b]
+        for i in range(1, len(part) - 1):
+            top = part[max(0, i - reach // 2):i + reach // 2 + 1]
+            if i == max(0, i - reach // 2) + int(top.argmax()) and part[i] - max(part[max(0, i - reach):i + 1].min(), part[i:i + reach + 1].min()) > rise:
+                out.append((a + i) / fps)
+    return out
+
+
+def white(img: np.ndarray) -> float:
+    """画面里亮得发白的地方占多大。"""
+    return float((img.astype(np.float32) @ LIGHT > TOP).mean())
+
+
+def tame(v: np.ndarray, fps: float, runs: list[list[tuple[float, float]]]) -> np.ndarray:
+    """每一帧的高光要压多少，1 是不动。镜头绕过金属、玻璃的时候，视频模型爱自己加一道闪白。
+
+    分镜图是对的，所以拿它当上限：发白的地方比前后两格都大，就把高光压回去。runs：每个连续镜头里，每一格在第几秒、发白的占多大。
+    """
+    light, out, near = v.astype(np.float32) @ LIGHT, np.ones(len(v), np.float32), round(fps / 6)
+    marks = [round(run[0][0] * fps) for run in runs[1:]]
+    for run, a, b in zip(runs, [0, *marks], [*marks, len(v)]):
+        part = np.ones(b - a, np.float32)
+        for i in range(a, b):
+            t = i / fps
+            most = max([w for at, w in run if at <= t + 0.02][-1:] + [w for at, w in run if at > t][:1] or [1.0])
+            if (light[i] > TOP).mean() > most + 0.005:
+                part[i - a] = min(1.0, (TOP - KNEE) / max(1.0, float(np.quantile(light[i], max(0.0, 1 - most - 0.002))) - KNEE))
+        if len(part):                           # 慢慢压、慢慢放，看不出来动过
+            low = np.array([part[max(0, i - near):i + near + 1].min() for i in range(len(part))])
+            out[a:b] = np.convolve(np.pad(low, near, mode="edge"), np.ones(2 * near + 1) / (2 * near + 1), "valid")
+    return out
 
 
 def doubles(v: np.ndarray, fps: float) -> list[float]:

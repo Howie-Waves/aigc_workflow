@@ -12,7 +12,8 @@ from app.pipelines.run import APART, TITLES, order
 from app.providers import registry
 from app.schemas import Brief, ProductCard, Ratio, SourceAnalysis, Storyboard
 
-PIECES = {"redraw": "第 {} 格", "check": "核对第 {} 格", "take": "第 {} 段", "seg": "第 {} 段", "patch": "从第 {} 个镜头起补拍", "still": "第 {} 个镜头", "shot": "第 {} 个镜头"}
+PIECES = {"redraw": "第 {} 格", "check": "核对第 {} 格", "take": "第 {} 段", "seg": "第 {} 段", "patch": "从第 {} 个镜头起补拍", "still": "第 {} 个镜头", "shot": "第 {} 个镜头", "person": "第 {} 个人"}
+WHOLE = {"product": "产品", "places": "场景和灯光", "lineup": "前后对一遍"}
 
 
 class Problem(BaseModel):
@@ -84,7 +85,8 @@ class Model(BaseModel):
 
 class Role(BaseModel):
     title: str
-    default: str | None
+    default: str | None                         # 不挑就用它
+    pick: bool                                  # 让不让用户挑。false 的不用显示
     models: list[Model]
 
 
@@ -136,6 +138,7 @@ class Project(ProjectRow):
     product: ProductCard | None = None
     questions: list[Question] | None = None     # 停下来等用户回答时才有
     storyboard: Storyboard | None = None
+    looks: list[Link] = []                      # 定妆照：产品、人物、场景，一样一张
     sheets: list[str] = []                      # 九宫格
     pictures: dict[int, str] = {}               # 每个镜头的画面
     analysis: SourceAnalysis | None = None      # 换产品：原视频里每个镜头是什么、怎么处理
@@ -144,6 +147,7 @@ class Project(ProjectRow):
     final: str | None = None
     downloads: list[Link] = []
     video_seconds: float                        # 一共让视频模型生成了几秒，花钱看它
+    models: dict[str, str] = {}                 # 用的是哪几个模型：做什么 → 模型的名字。只有让用户挑的那几样
     must_show: list[str]                        # 模型的许可证要求显示的名字
 
 
@@ -173,6 +177,11 @@ class _Look:
     def uploads(self) -> list[Asset]:
         return [asset(a) for a in map(db.asset, self.p["assets"]) if a]
 
+    def looks(self) -> list[Link]:
+        got = self.out("looks").get("looks") or {}
+        rows = [("产品", got.get("product")), *(got.get("people") or {}).items(), ("场景和灯光", got.get("places"))]
+        return [Link(title=name, url=url) for name, f in rows if (url := self.link(f))]
+
     def row(self) -> dict:
         p, board, card = self.p, self.data("storyboard") or {}, self.data("product_card") or {}
         pictures, stills = self.links("keyframes"), [x for k, x in self.links("proof").items() if not k.endswith("-before")]
@@ -198,6 +207,8 @@ class _Look:
 
 def piece(item: str) -> str | None:
     """一小件的名字，换成给人看的说法。"""
+    if item in WHOLE:
+        return WHOLE[item]
     kind, _, rest = item.partition("-")
     number = rest.split("-")[0]
     return PIECES[kind].format(int(number)) if kind in PIECES and number.isdigit() else None
@@ -237,13 +248,14 @@ def project(pid: str) -> Project:
     return Project(
         **row, error=p["error"], ahead=db.ahead(p) if p["status"] == "queued" else 0, source_rights=p["source_rights"], brief=Brief(**{**(x.data("brief") or p["brief"]), **{k: p["brief"].get(k) for k in APART}}), uploads=x.uploads(),
         steps=[x.step(name, usual) for name in order(p)], product=x.data("product_card"), questions=projects.questions(pid) if row["waiting_for"] == "brief" else None, storyboard=x.data("storyboard"),
-        sheets=[url for k, url in x.links("sheet").items() if k.endswith(".png")], pictures={int(k): url for k, url in x.links("keyframes").items()}, analysis=source,
+        looks=x.looks(), sheets=[url for k, url in x.links("sheet").items() if k.endswith(".png")], pictures={int(k): url for k, url in x.links("keyframes").items()}, analysis=source,
         stills=[s for s in stills if s["before"] and s["after"]], clips=clips, final=x.final(), downloads=[Link(title=k, url=v) for k, v in files.items() if v],
         video_seconds=round(sum(c["billed_s"] or 0 for c in db.calls(pid) if c["external_id"]), 2),
+        models={registry.ROLES[role]: registry.title(cfg.models, p["models"][role]) for role in cfg.app["pick"] if p["models"].get(role) in cfg.models["models"]},
         must_show=sorted({s for m in p["models"].values() if (s := policy.show_in_ui(cfg.models["models"].get(m, {}), cfg.app))}))
 
 
 def models() -> dict[str, Role]:
     cfg = settings.load().models
-    return {role: Role(title=x["title"], default=x["default"] and registry.title(cfg, x["default"]), models=[Model(title=registry.title(cfg, m["name"]), **m) for m in x["models"]])
+    return {role: Role(title=x["title"], default=x["default"] and registry.title(cfg, x["default"]), pick=x["pick"], models=[Model(title=registry.title(cfg, m["name"]), **m) for m in x["models"] if not m["hidden"]])
             for role, x in projects.models().items()}

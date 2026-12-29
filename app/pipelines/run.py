@@ -24,28 +24,35 @@ from app.schemas import VideoCaps, VideoRequest
 
 T = TypeVar("T", bound=BaseModel)
 # 后来才加的字段和它们的默认值。没用上的不算进指纹，不然加一个字段，以前做好的项目就全都要重做。以后加字段也写到这里
-ADDED = {"script": None, "speak": None, "subtitles": None, "voice": "", "speaker": ""}
+ADDED = {"script": None, "speak": None, "subtitles": None, "voice": "", "speaker": "", "person": None, "scene": 1, "people": [], "photo": 1, "scenes": [], "cast": [], "views": [], "size": ""}
 APART = {"review", "resolution"}       # 这两样不进要求的指纹：确不确认不影响结果；清晰度只影响拍和剪，那两步自己会算进去，前面的不用重做
 
 TITLES = {
-    "product_card": "看图认产品", "brief": "定要求", "storyboard": "写分镜", "sheet": "画分镜图", "keyframes": "切成每个镜头的画面", "clips": "生成视频",
+    "product_card": "看图认产品", "brief": "定要求", "storyboard": "写分镜", "looks": "拍定妆照", "sheet": "画分镜图", "keyframes": "切成每个镜头的画面", "clips": "生成视频",
     "ingest": "整理参考视频", "cut": "找切点", "analyze": "看懂每个镜头", "plan": "决定每个镜头怎么处理", "proof": "先换一张静态图", "swap_clips": "换整段视频",
     "conform": "对齐原片", "assemble": "剪辑成片",
 }
-ROLE = {"product_card": "vision", "analyze": "vision", "brief": "writer", "storyboard": "writer", "sheet": "image", "keyframes": "image", "proof": "image",
+ROLE = {"product_card": "vision", "analyze": "vision", "brief": "writer", "storyboard": "writer", "looks": "image", "sheet": "image", "keyframes": "image", "proof": "image",
         "clips": "video", "swap_clips": "video"}
+
+
+def dressed(pid: str) -> bool:
+    """有没有定妆照这一步。以前做的项目没有，分镜里也没写场景，还照原来的走。"""
+    written = (db.step(pid, "storyboard") or {}).get("outputs")
+    return not written or bool(written["data"].get("scenes"))
 
 
 def order(project: dict) -> list[str]:
     """这个项目一共有哪几步。"""
+    looks = ["looks"] if dressed(project["id"]) else []
     if project["kind"] == "create":
         brief = project["brief"]
-        middle = [] if brief["mode"] == "raw" and brief["raw_target"] == "video" else ["storyboard", "sheet", "keyframes"]
+        middle = [] if brief["mode"] == "raw" and brief["raw_target"] == "video" else ["storyboard", *looks, "sheet", "keyframes"]
         return ["product_card", "brief", *middle, "clips", "assemble"]
     head = ["product_card", "ingest", "cut", "analyze", "plan"]
     if policy.may_swap(project["source_rights"]):
         return [*head, "proof", "swap_clips", "conform", "assemble"]
-    return [*head, "storyboard", "sheet", "keyframes", "clips", "assemble"]
+    return [*head, "storyboard", *looks, "sheet", "keyframes", "clips", "assemble"]
 
 
 def choose(cfg: settings.Settings, role: str, wanted: list[set[str]], mine: str | None = None, market: str | None = None, faces: bool = False) -> str:
@@ -128,7 +135,13 @@ class Run:
         if mine and faces and policy.blocked(self.entry(role), self.app, faces=True):
             self.say(f"画面里有真人脸，{self.title(mine)} 不收，自动换一个")
             mine = None
-        name = choose(self.cfg, role, wanted, mine, self.market, faces)
+        try:
+            name = choose(self.cfg, role, wanted, mine, self.market, faces)
+        except registry.MissingInfo:            # 以前用的那个现在不能用了，换成默认的接着做。拍视频的不自动换：换一家可能要多花钱
+            if not mine or role == "video":
+                raise
+            name = choose(self.cfg, role, wanted, None, self.market, faces)
+            self.say(f"{self.title(mine)} 现在用不了，换成 {self.title(name)}")
         if self.models.get(role) != name:
             self.models[role] = name
             db.change_project(self.pid, models=self.models)

@@ -438,6 +438,8 @@ export interface components {
             speak?: boolean | null;
             /** Subtitles */
             subtitles?: boolean | null;
+            /** Person */
+            person?: boolean | null;
             /**
              * Voice
              * @default
@@ -485,6 +487,8 @@ export interface components {
             speak?: boolean | null;
             /** Subtitles */
             subtitles?: boolean | null;
+            /** Person */
+            person?: boolean | null;
             /** Voice */
             voice?: string | null;
             /** Resolution */
@@ -589,6 +593,21 @@ export interface components {
             /** Source Seconds */
             source_seconds: number;
         };
+        /**
+         * Person
+         * @description 新增。出镜的人。从头到尾同一张脸、同一身衣服。
+         */
+        Person: {
+            /** Name */
+            name: string;
+            /** Look */
+            look: string;
+            /**
+             * Face
+             * @default true
+             */
+            face: boolean;
+        };
         /** Problem */
         Problem: {
             /** Detail */
@@ -684,6 +703,11 @@ export interface components {
             questions?: components["schemas"]["Question"][] | null;
             storyboard?: components["schemas"]["Storyboard"] | null;
             /**
+             * Looks
+             * @default []
+             */
+            looks: components["schemas"]["Link"][];
+            /**
              * Sheets
              * @default []
              */
@@ -715,6 +739,13 @@ export interface components {
             downloads: components["schemas"]["Link"][];
             /** Video Seconds */
             video_seconds: number;
+            /**
+             * Models
+             * @default {}
+             */
+            models: {
+                [key: string]: string;
+            };
             /** Must Show */
             must_show: string[];
         };
@@ -804,8 +835,22 @@ export interface components {
             title: string;
             /** Default */
             default: string | null;
+            /** Pick */
+            pick: boolean;
             /** Models */
             models: components["schemas"]["Model"][];
+        };
+        /**
+         * Scene
+         * @description 新增。一个地方。同一个场景里，布置和光线从头到尾不变。
+         */
+        Scene: {
+            /** Name */
+            name: string;
+            /** Place */
+            place: string;
+            /** Light */
+            light: string;
         };
         /** ScriptText */
         ScriptText: {
@@ -878,6 +923,21 @@ export interface components {
              * @default
              */
             bridge: string;
+            /**
+             * Scene
+             * @default 1
+             */
+            scene: number;
+            /**
+             * People
+             * @default []
+             */
+            people: string[];
+            /**
+             * Photo
+             * @default 1
+             */
+            photo: number;
         };
         /**
          * SourceAnalysis
@@ -1049,6 +1109,26 @@ export interface components {
             title: string;
             /** Concept */
             concept: string;
+            /**
+             * Scenes
+             * @default []
+             */
+            scenes: components["schemas"]["Scene"][];
+            /**
+             * Cast
+             * @default []
+             */
+            cast: components["schemas"]["Person"][];
+            /**
+             * Views
+             * @default []
+             */
+            views: string[];
+            /**
+             * Size
+             * @default
+             */
+            size: string;
             /** Shots */
             shots: components["schemas"]["Shot"][];
             /** Sheet Prompt */

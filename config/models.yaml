@@ -2,15 +2,17 @@
 # prompt：这个视频模型用哪套提示词写法，对应 prompts/video/ 和 prompts/swap/ 里的同名文件。
 # title：给用户看的名字，接口和网页里只出现它，不出现左边的名字。
 # params：原样加进请求里的额外参数。哪家改了参数名，在这里改，不用动代码。
+# only_at：只认这个官方网址。.env 里填的是别处的（中转站），就当它没开通；换成官方的，马上就能用。
+# hidden：不出现在网页的模型清单里，点名才会用。
 # caps 里和衔接有关的几项：
 #   modes 里的 multi_shot  一段里能有好几个镜头；extend  能接着上一段往下拍
 #   pins_keyframes  能把分镜图钉在指定的时间点（最贴近九宫格）。没有这项的，分镜图按顺序当参考图给
 #   cut_step_s      切点只认几秒的整数倍；lead_in_s  续拍时开头会重复上一段多长，剪的时候去掉
 #   limits          某个模式的时长上下限跟 min_s、max_s 不一样时写在这里
 prefer:                       # 没指定时，按顺序用第一个“该填的都填了、能力够”的。没写在这里的，点名才会用
-  vision: [chatgpt, claude-sonnet, deepseek-flash]        # gpt 开头的现在填的是中转站的密钥，说好不用了。换成官方密钥以后，再把 gpt-sol 加到最前面
+  vision: [chatgpt, claude-sonnet, deepseek-flash]        # 想默认用 GPT 官方的，填好官方密钥，再把 gpt-sol 加到最前面
   writer: [chatgpt, claude-sonnet, deepseek-pro, deepseek-flash]
-  image: [chatgpt-image, qwen-image-pro, qwen-image-multi]                    # 同上，换成官方密钥以后加上 gpt-image-quality
+  image: [chatgpt-image, qwen-image-multi, qwen-image-pro]                    # 同上，加的是 gpt-image-quality。千问 2.1 Pro 一次能看 10 张参考图，3.0 Pro 只能看 3 张，人和产品要对得上，看得多的排前面
   video: [h3-comfyui, seedance, h3-official, seedance-flash]
   music: [ace-comfyui]        # 配乐。不给用户挑，没有就不配
 
@@ -42,9 +44,9 @@ models:
   claude-opus:
     {title: Claude Opus 5.6, roles: [vision, writer], driver: llm_anthropic, model: claude-opus-5-6, env: [ANTHROPIC_API_KEY], base_url_env: ANTHROPIC_BASE_URL, sees_images: true, params: {fallbacks: default}}
   gpt-sol:
-    {title: GPT-6.2 Sol, roles: [vision, writer], driver: llm_openai_chat, model: gpt-6.2-sol, env: [OPENAI_API_KEY], base_url_env: OPENAI_BASE_URL, sees_images: true, json_schema: true, params: {max_completion_tokens: 32000}}
+    {title: GPT-6.2 Sol, roles: [vision, writer], driver: llm_openai_chat, model: gpt-6.2-sol, env: [OPENAI_API_KEY], base_url_env: OPENAI_BASE_URL, only_at: api.openai.com, sees_images: true, json_schema: true, params: {max_completion_tokens: 32000}}
   gpt-astra:
-    {title: GPT-6.3 Astra, roles: [vision, writer], driver: llm_openai_chat, model: gpt-6.3-astra, env: [OPENAI_API_KEY], base_url_env: OPENAI_BASE_URL, sees_images: true, json_schema: true, params: {max_completion_tokens: 32000}}
+    {title: GPT-6.3 Astra, roles: [vision, writer], driver: llm_openai_chat, model: gpt-6.3-astra, env: [OPENAI_API_KEY], base_url_env: OPENAI_BASE_URL, only_at: api.openai.com, sees_images: true, json_schema: true, params: {max_completion_tokens: 32000}}
   deepseek-flash:
     {title: DeepSeek Flash, roles: [vision, writer], driver: llm_openai_chat, model: deepseek-flash, base_url: "https://api.deepseek.com", env: [DEEPSEEK_API_KEY], sees_images: true, params: {max_tokens: 32000}}
   deepseek-pro:               # 看不了图，只能当 writer
@@ -52,11 +54,11 @@ models:
 
   # 生图。GPT 的生图密钥单独填：中转站常常一把密钥只能用一组模型
   gpt-image-2.5:              # 官方说 2.5 超过 2560×1440 还是实验性的，所以不出 4K
-    {title: GPT Image 2.5, roles: [image], driver: image_openai, model: gpt-image-2.5-sunburst, env: [OPENAI_IMAGE_API_KEY], base_url_env: OPENAI_BASE_URL, max_refs: 16, params: {quality: high}, sheet: {"16:9": [2560, 1440], "9:16": [1440, 2560]}}
+    {title: GPT Image 2.5, roles: [image], driver: image_openai, model: gpt-image-2.5-sunburst, env: [OPENAI_IMAGE_API_KEY], base_url_env: OPENAI_BASE_URL, only_at: api.openai.com, max_refs: 16, params: {quality: high}, sheet: {"16:9": [2560, 1440], "9:16": [1440, 2560]}}
   gpt-image-quality:
-    {title: GPT Image 2.6, roles: [image], driver: image_openai, model: gpt-image-2.6-sunburst, env: [OPENAI_IMAGE_API_KEY], base_url_env: OPENAI_BASE_URL, max_refs: 16, params: {quality: high}, sheet: {"16:9": [3840, 2160], "9:16": [2160, 3840]}}
+    {title: GPT Image 2.6, roles: [image], driver: image_openai, model: gpt-image-2.6-sunburst, env: [OPENAI_IMAGE_API_KEY], base_url_env: OPENAI_BASE_URL, only_at: api.openai.com, max_refs: 16, params: {quality: high}, sheet: {"16:9": [3840, 2160], "9:16": [2160, 3840]}}
   gpt-image-fast:
-    {title: GPT Image 2.6 快速版, roles: [image], driver: image_openai, model: gpt-image-2.6-flare, env: [OPENAI_IMAGE_API_KEY], base_url_env: OPENAI_BASE_URL, max_refs: 16, params: {quality: high}, sheet: {"16:9": [3840, 2160], "9:16": [2160, 3840]}}
+    {title: GPT Image 2.6 快速版, roles: [image], driver: image_openai, model: gpt-image-2.6-flare, env: [OPENAI_IMAGE_API_KEY], base_url_env: OPENAI_BASE_URL, only_at: api.openai.com, max_refs: 16, params: {quality: high}, sheet: {"16:9": [3840, 2160], "9:16": [2160, 3840]}}
   qwen-image-pro:             # 参考图最多 3 张
     {title: 千问生图 3.0 Pro, roles: [image], driver: image_qwen, model: qwen-image-3.0-pro, env: [DASHSCOPE_API_KEY, DASHSCOPE_BASE_URL], max_refs: 3, params: {prompt_extend: false, watermark: false}, sheet: {"16:9": [2688, 1536], "9:16": [1536, 2688]}}   # 官方列出的尺寸，切格子时再裁准
   qwen-image-multi:           # 参考图最多 10 张
@@ -121,6 +123,7 @@ models:
   # 假模型：不花钱，第二阶段先用它空跑。不放进 prefer，点名才用
   fake:
     title: 假模型（空跑）
+    hidden: true
     roles: [vision, writer, image, video, music]
     driver: fake
     prompt: h3

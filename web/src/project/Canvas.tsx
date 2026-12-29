@@ -3,7 +3,7 @@ import type { Project } from "../api/client";
 import { cx } from "../ui/format";
 import { Icon } from "../ui/icons";
 import { Brief } from "./cards/Brief";
-import { Clips, Final, Pictures, Sheet } from "./cards/Films";
+import { Clips, Final, Looks, Pictures, Sheet } from "./cards/Films";
 import { Product } from "./cards/Product";
 import { Source, Stills } from "./cards/Swap";
 import { Story } from "./cards/Story";
@@ -17,7 +17,7 @@ export interface CardProps {
 }
 
 /** 每张卡片里面画什么。换个样子、加一张新卡片，改这里。 */
-const INSIDE: Record<string, ComponentType<CardProps>> = { product: Product, brief: Brief, source: Source, story: Story, sheet: Sheet, pictures: Pictures, stills: Stills, clips: Clips, final: Final };
+const INSIDE: Record<string, ComponentType<CardProps>> = { product: Product, brief: Brief, source: Source, story: Story, looks: Looks, sheet: Sheet, pictures: Pictures, stills: Stills, clips: Clips, final: Final };
 
 /** 画布：一步一张卡片，用线连起来，从左往右走。手机上从上往下。 */
 export function Canvas({ p, onOpen }: { p: Project; onOpen: (what: Open) => void }) {

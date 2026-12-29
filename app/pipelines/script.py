@@ -6,8 +6,6 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-import yaml
-
 from app import settings
 from app.schemas import Shot, Storyboard, TakePlan, TakeScript
 
@@ -95,7 +93,7 @@ class Layout:
     """prompts/ 里的一份 yaml：某一家的提示词怎么拼。"""
 
     def __init__(self, name: str):
-        self.rules = yaml.safe_load((settings.ROOT / "prompts" / name).read_text(encoding="utf-8"))
+        self.rules = settings.table(name)
 
     def clock(self, seconds: float) -> str:
         minutes = int(seconds // 60)
@@ -152,7 +150,7 @@ class Layout:
         keep_panels = [r["keep_panel"].format(n=n, shot=home(at) + 1) for n, at in panels]
         separate = "{{panels}}" in r["text"]    # 有的格式把图片的说明单独放一处
         text = settings.fill(r["text"], {
-            "task": r["task"].get(mode, ""), "summary": closed(script.summary), "style": closed(script.style), "soundscape": closed(script.soundscape), "shots": r["between"].join(shots),
+            "task": r["task"].get(mode, ""), "summary": closed(script.summary), "style": closed(script.style), "light": r["light"].format(text=closed(script.light)) if script.light.strip() and "light" in r else "", "soundscape": closed(script.soundscape), "shots": r["between"].join(shots),
             "subjects": "\n".join(subjects if separate else [*pictures, *subjects]), "panels": "\n".join(pictures),
             "keeps": "\n".join(keeps if separate else [*keep_panels, *keeps]), "keep_panels": "\n".join(keep_panels)})
         return re.sub(r"\n{3,}", "\n\n", text).strip()

@@ -12,7 +12,7 @@ from pydantic import create_model
 
 from app import db, policy, settings
 from app.media import assemble, captions, ffmpeg, joins, shots
-from app.pipelines import create, planner, script
+from app.pipelines import create, planner, quality, script
 from app.pipelines.run import Job, Run, digest
 from app.schemas import (Brief, Keyframe, ProductCard, SegmentPlan, SourceAnalysis, SourceOverview, SourceShot, Storyboard, VideoCaps, VideoMode,
                          VideoRequest)
@@ -192,7 +192,7 @@ def proof(r: Run, card: ProductCard, analysis: SourceAnalysis, segments: list[Se
     def one(s: Still) -> tuple[list[str], list[str]]:
         was, raw = r.path(f"proof/{s.name}-before.png"), f"proof/{s.name}-first.png"
         given = [*r.images, *([r.dir / f"proof/{s.like}.png"] if s.like else [])]
-        text = prompt + ("\n" + settings.prompt("swap/same.md", picture=f"图片 {len(given) + 1}") if s.like else "") + create.wrong(r, s.name)
+        text = prompt + ("\n" + settings.prompt("swap/same.md", picture=f"图片 {len(given) + 1}") if s.like else "") + quality.wrong(r, s.name)
 
         def work():
             ffmpeg.frame(source, s.at_s, was)
@@ -200,7 +200,7 @@ def proof(r: Run, card: ProductCard, analysis: SourceAnalysis, segments: list[Se
             return {"files": {"before": f"proof/{was.name}", "after": raw}}
 
         first = r.dir / r.step("proof", [source, s.at_s, text, given, again[str(s.shot)], r.nonce("proof")], work, item=f"still-{s.name}")["files"]["after"]
-        best, left, fixed = create.mend(r, card, s.name, first, (analysis.width, analysis.height), step="proof")     # 别的东西都是原片里真有的，只看产品
+        best, left, fixed = quality.mend(r, card, s.name, first, (analysis.width, analysis.height), step="proof")     # 别的东西都是原片里真有的，只看产品
         if best != r.dir / s.file:
             shutil.copyfile(best, r.dir / s.file)
         return left, fixed

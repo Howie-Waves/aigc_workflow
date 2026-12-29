@@ -56,7 +56,7 @@
 .cut .i { width: 18px; height: 18px; }
 .cut::after { content: ""; flex: 1; border-top: 1px dashed #b9bab4; }
 
-.for-sheet, .for-clips, .for-final, .for-pictures { width: auto; min-width: 280px; }
+.for-looks, .for-sheet, .for-clips, .for-final, .for-pictures { width: auto; min-width: 280px; }
 .zoom { position: relative; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .zoom .i { box-sizing: content-box; position: absolute; right: 10px; bottom: 10px; width: 18px; height: 18px; padding: 8px; border-radius: 50%; background: rgb(23 24 27 / 0.72); color: #fff; }
 .zoom img { border-radius: var(--r-s); }
@@ -64,6 +64,13 @@
 .zoom img.tall { height: min(560px, calc(100dvh - 300px)); aspect-ratio: 9 / 16; }
 .whole { margin: 0 auto; max-height: calc(100dvh - 150px); border-radius: var(--r-s); }
 .redoing { opacity: 0.45; }
+.looks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; font-size: 13.5px; color: var(--soft); }
+.looks li { display: grid; gap: 5px; align-content: start; }
+.looks img { width: 100%; }
+.looks.wide { width: min(600px, 82vw); }
+.looks.wide img { aspect-ratio: 16 / 9; }
+.looks.tall { display: flex; }
+.looks.tall img { height: min(400px, calc(100dvh - 330px)); aspect-ratio: 9 / 16; }
 
 .frames { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .frames.wide { width: min(620px, 82vw); }
@@ -159,11 +166,11 @@
   .card + .card::before { right: auto; left: 50%; top: -40px; width: 2px; height: 40px; }
   .card + .card::after { left: calc(50% - 4px); top: -5px; }
   .card.is-waiting + .card::before, .card + .card.is-waiting::before, .card + .card.is-running::before { background: repeating-linear-gradient(180deg, currentColor 0 7px, transparent 7px 14px); animation: none; }
-  .zoom img.wide, .frames.wide, .frames.tall, .film.wide, .clips.wide video, .ghost.grid { width: 100%; }
+  .looks.wide, .zoom img.wide, .frames.wide, .frames.tall, .film.wide, .clips.wide video, .ghost.grid { width: 100%; }
   .zoom, .zoom img.tall { width: 100%; height: auto; }
   .frames.tall { max-height: none; grid-template-columns: repeat(3, 1fr); }
   .film.tall { height: auto; width: min(100%, 340px); }
-  .clips, .stills { overflow-x: auto; scroll-snap-type: x proximity; }
+  .clips, .stills, .looks.tall { overflow-x: auto; scroll-snap-type: x proximity; }
   .stills > * { flex: 0 0 min(76%, 280px); scroll-snap-align: start; }
   .questions .actions { position: static; }
   .bar { position: fixed; inset: auto 0 0; z-index: 10; flex-wrap: wrap; padding-bottom: max(12px, env(safe-area-inset-bottom)); }

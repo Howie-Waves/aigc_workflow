@@ -3,6 +3,7 @@ import importlib
 import shutil
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from urllib.parse import urlsplit
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / "workflows"
 ROLES = {"vision": "看图认产品", "writer": "写分镜和提示词", "image": "生图", "video": "生视频"}
@@ -43,6 +44,8 @@ def blocked(entry: dict, env: Mapping[str, str], needs: set[str]) -> str | None:
         required += STORAGE                     # 要传视频给它，就得先有对象存储
     if missing := [k for k in required if not env.get(k)]:
         return f"缺 {'、'.join(missing)}"
+    if (there := env.get(entry.get("base_url_env", ""))) and "only_at" in entry and urlsplit(there).hostname != entry["only_at"]:
+        return "现在填的是中转站，不用。换成官方的密钥和地址就能用"
     if entry.get("command") and not shutil.which(entry["command"]):
         return "这台电脑上没装"
     if wrong := [k for k in required if k.endswith("_URL") and any(c.isspace() for c in env[k])]:

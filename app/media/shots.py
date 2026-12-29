@@ -1,11 +1,10 @@
 """看参考视频：找切点、截图拼成一张、算节奏。"""
+import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw
 from scenedetect import AdaptiveDetector, detect
 
-from app.media import ffmpeg
-from app.media.captions import find_font
+from app.media import ffmpeg, grid
 
 SHORTEST_S = 0.3          # 比这还短的多半是闪光或误判，并进前一个镜头
 
@@ -31,21 +30,8 @@ def moments(start_s: float, end_s: float, count: int = 5) -> list[float]:
 
 def contact(path: Path, times: list[float], out: Path, columns: int, width: int = 480) -> Path:
     """把几个时刻的截图拼成一张，时间写在每张下面。"""
-    info = ffmpeg.probe(path)
-    w, h, bar = width, round(width * info.height / info.width), 34
-    rows = -(-len(times) // columns)
-    board = Image.new("RGB", (w * columns, (h + bar) * rows), "black")
-    pen, font = ImageDraw.Draw(board), find_font(24)[0]
-    part = out.with_name(f".{out.stem}.part.png")
-    for n, t in enumerate(times):
-        x, y = n % columns * w, n // columns * (h + bar)
-        with Image.open(ffmpeg.frame(path, t, part)) as img:
-            board.paste(img.convert("RGB").resize((w, h), Image.LANCZOS), (x, y))
-        pen.text((x + 8, y + h + 3), f"{n + 1}   {t:.2f} s", fill="white", font=font)
-    part.unlink(missing_ok=True)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    board.save(out, quality=90)
-    return out
+    with tempfile.TemporaryDirectory() as side:
+        return grid.strip([(f"{n}   {t:.2f} s", ffmpeg.frame(path, t, Path(side) / f"{n}.png")) for n, t in enumerate(times, 1)], out, columns, width)
 
 
 def rhythm(shots: list[tuple[float, float]]) -> str:

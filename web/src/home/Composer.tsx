@@ -1,8 +1,8 @@
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { useNavigate } from "react-router";
-import { api, type NewProject, type Options } from "../api/client";
-import { useOptions } from "../api/hooks";
+import { api, type NewProject, type Options, type Picked, type Role } from "../api/client";
+import { useModels, useOptions } from "../api/hooks";
 import { cx, useStored } from "../ui/format";
 import { Icon } from "../ui/icons";
 import { notify } from "../ui/notice";
@@ -34,6 +34,7 @@ const LENGTHS = [5, 10, 15, 30];
 
 export function Composer() {
   const { data: options } = useOptions();
+  const { data: roles } = useModels();
   const go = useNavigate();
   const [kind, setKind] = useState<Kind>("create");
   const { list, add, drop } = useUploads(options);
@@ -42,7 +43,7 @@ export function Composer() {
   const [script, setScript] = useStored("script", "");
   const [prompt, setPrompt] = useStored("prompt", "");
   const [target, setTarget] = useState<"storyboard" | "video">("storyboard");
-  const [look, setLook] = useStored<{ ratio?: "16:9" | "9:16"; seconds?: number; resolution?: string; review?: boolean; voice?: string; subtitles: boolean }>("look", { subtitles: true });
+  const [look, setLook] = useStored<{ ratio?: "16:9" | "9:16"; seconds?: number; resolution?: string; review?: boolean; voice?: string; subtitles: boolean; person?: boolean; models?: Picked }>("look", { subtitles: true });
   const [rights, setRights] = useState<Rights>();
 
   const ratio = look.ratio ?? options?.ratio ?? "16:9";
@@ -52,6 +53,8 @@ export function Composer() {
   const review = look.review ?? options?.review ?? false;
   const voice = look.voice ?? (mode === "script" ? (options?.voices[0] ?? "") : ""); // 自己带脚本的，默认念出来
   const straight = mode === "raw" && target === "video";
+  const works = (Object.entries(roles ?? {}) as [keyof Picked, Role][]).filter(([, r]) => r.pick);
+  const models: Picked = Object.fromEntries(works.map(([k]) => [k, look.models?.[k]] as const).filter(([k, name]) => name && open(roles![k], kind).includes(name))); // 以前挑过、现在用不了的，不算数
 
   const start = useMutation({
     mutationFn: (body: NewProject) => api.create(body),
@@ -69,13 +72,15 @@ export function Composer() {
     if (kind === "create" && mode === "script" && !script.trim()) return notify("把脚本贴进来，或者上传一个文件");
     if (kind === "create" && mode === "raw" && !prompt.trim()) return notify("把提示词贴进来");
     const assets = used.map((x) => x.asset!.id);
-    if (kind === "swap") return start.mutate({ kind, assets, source_rights: rights, brief: { resolution, review } });
+    if (kind === "swap") return start.mutate({ kind, assets, models, source_rights: rights, brief: { resolution, review } });
     start.mutate({
       kind,
       assets,
+      models,
       brief: {
         mode,
         ratio,
+        ...((mode === "auto" || mode === "guided") && { person: look.person }),
         resolution,
         review,
         speak: !!voice,
@@ -159,6 +164,21 @@ export function Composer() {
                   />
                 )}
               </Row>
+              {(mode === "auto" || mode === "guided") && (
+                <Row name="人物">
+                  <Segmented
+                    name="person"
+                    label="要不要人物出镜"
+                    value={look.person === undefined ? "auto" : look.person ? "yes" : "no"}
+                    onPick={(v) => setLook({ ...look, person: v === "auto" ? undefined : v === "yes" })}
+                    items={[
+                      { value: "auto", show: "AI 来定" },
+                      { value: "yes", show: "要出镜" },
+                      { value: "no", show: "不露脸" },
+                    ]}
+                  />
+                </Row>
+              )}
               {!straight && (
                 <Row name="声音">
                   <select value={voice} onChange={(e) => setLook({ ...look, voice: e.target.value })} aria-label="旁白的声音">
@@ -188,6 +208,26 @@ export function Composer() {
               />
             </Row>
           )}
+          {works.length > 0 && (
+            <Row name="模型">
+              {works.map(([k, r]) => (
+                <label key={k} className="model">
+                  {WORK[k]}
+                  <select value={models[k] ?? ""} onChange={(e) => setLook({ ...look, models: { ...look.models, [k]: e.target.value || undefined } })}>
+                    <option value="">{r.default ?? "还没有能用的"}</option>
+                    {r.models
+                      .filter((m) => m.title !== r.default)
+                      .map((m) => (
+                        <option key={m.title} value={m.title} disabled={!open(r, kind).includes(m.title)}>
+                          {m.title}
+                          {!m.usable ? "（还没开通）" : !open(r, kind).includes(m.title) && "（不能换产品）"}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              ))}
+            </Row>
+          )}
           <Row name="过程">
             <Segmented
               name="review"
@@ -213,6 +253,11 @@ export function Composer() {
     </section>
   );
 }
+
+const WORK: Record<keyof Picked, string> = { vision: "认产品", writer: "写分镜", image: "画图", video: "拍视频" };
+
+/** 现在能挑的模型。 */
+const open = (role: Role, kind: Kind) => role.models.filter((m) => m.usable && (kind === "create" || m.can_swap !== false)).map((m) => m.title);
 
 const Row = ({ name, children }: { name: string; children: ReactNode }) => (
   <div>

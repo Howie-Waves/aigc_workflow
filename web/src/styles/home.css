@@ -16,6 +16,8 @@
 .settings > div { display: grid; grid-template-columns: 52px 1fr; align-items: center; }
 .settings dt { color: var(--soft); font-size: 14.5px; }
 .settings dd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.model { display: inline-flex; align-items: center; gap: 8px; color: var(--soft); font-size: 14.5px; }
+.model select { max-width: 190px; }
 .shape { display: block; border: 1.6px solid currentColor; border-radius: 3px; }
 .shape.wide { width: 18px; height: 11px; }
 .shape.tall { width: 10px; height: 16px; }

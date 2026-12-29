@@ -13,7 +13,7 @@ from app.schemas import Brief
 ME = "uv run python -m app.cli"
 STATE = {"queued": "排队中", "running": "正在跑", "needs_confirm": "等你确认", "done": "做完了", "failed": "停下了"}
 MARK = {"done": "✓", "needs_confirm": "？", "failed": "✗", "running": "…", "stale": "↻", "waiting": " "}
-LOOK = {"sheet": "sheet.png", "keyframes": "frames/", "proof": "proof/", "plan": "analysis.json", "storyboard": "storyboard.md", "clips": "clips/", "swap_clips": "swap/"}
+LOOK = {"looks": "looks/", "sheet": "sheet.png", "keyframes": "frames/", "proof": "proof/", "plan": "analysis.json", "storyboard": "storyboard.md", "clips": "clips/", "swap_clips": "swap/"}
 
 
 def show_models(a) -> None:

@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from app import db, policy, settings, storage
 from app.media.ffmpeg import MediaError
-from app.pipelines import create, swap
+from app.pipelines import create, quality, swap
 from app.pipelines.run import ROLE, TITLES, Pause, Run, choose, order
 from app.providers import registry
 from app.providers.common import ProviderError, log_detail
@@ -160,7 +160,7 @@ def models() -> dict:
             if role not in entry["roles"]:
                 continue
             why = registry.blocked(entry, cfg.env, wanted) or (policy.blocked(entry, cfg.app) if role == "video" else None)
-            row = {"name": name, "usable": why is None, "reason": why}
+            row = {"name": name, "usable": why is None, "reason": why, "hidden": entry.get("hidden", False)}
             if role == "video":
                 caps = entry["caps"]
                 swap_why = min((registry.blocked(entry, cfg.env, w) or "" for w in swap.VIDEO), key=len)
@@ -168,7 +168,7 @@ def models() -> dict:
                         "must_show": policy.show_in_ui(entry, cfg.app)}
             rows.append(row)
         usable = {x["name"] for x in rows if x["usable"]}
-        out[role] = {"title": title, "default": next((n for n in cfg.models["prefer"][role] if n in usable), None), "models": rows}
+        out[role] = {"title": title, "default": next((n for n in cfg.models["prefer"][role] if n in usable), None), "pick": role in cfg.app["pick"], "models": rows}
     return out
 
 
@@ -314,9 +314,11 @@ def redo_shot(pid: str, index: int, what: str | None = None, model: str | None =
     if what == "picture":                       # 检查的时候挑出过什么毛病，重画时告诉画图的
         seen = {}
         for s in db.steps(pid):                 # 自动重画过的，两次挑的都算：再画是从最早那张画起的
+            if s["name"] == step and s["item"] == "lineup":         # 跟别的格放在一起比，挑出来的
+                seen[str(index)] = [*seen.get(str(index), []), *(x["what"] for x in (s["outputs"] or {}).get("odd", []) if x["shot"] == index)]
             name = s["item"].removeprefix("check-")
             if s["name"] == step and name != s["item"] and int(name.split("-")[0]) == index:
-                name = name.removesuffix(create.FIXED)
+                name = name.removesuffix(quality.FIXED)
                 seen[name] = list(dict.fromkeys([*seen.get(name, []), *((s["outputs"] or {}).get("diffs") or [])]))
         choices |= {"faults": choices.get("faults", {}) | seen}
     if model and what == "video":

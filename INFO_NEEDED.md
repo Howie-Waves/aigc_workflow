@@ -23,7 +23,7 @@ uv run python -m app.cli models
 | 这台 Mac 上的 ChatGPT 应用，登录着就行 | 看图、写分镜、画图 | 花的是你订阅的额度，用完要等它恢复。换账号就在应用里换 |
 | `.env` 里的 `COMFY_URL` | 生视频，你 5090 上的 ComfyUI | 换了机器，网址会变，要重新填 |
 
-其他空着的不用管，以后要用哪家再填。
+其他空着的不用管，以后要用哪家再填。**填上哪家的密钥，网页上那家的模型就能选了，** 不用改代码，也不用重启。
 
 **上线给别人用之前，一定要补的：** 一把正式的文字和生图密钥（INFO-06、07、08 里选）。ChatGPT 应用只适合你自己开发时用。
 
@@ -36,8 +36,8 @@ uv run python -m app.cli models
 | INFO-03 | H3 多图参考、改视频的工作流 | 你给的 U01 和 U45 | `workflows/h3_ref2va/`、`workflows/h3_edit/` | 已放好 |
 | INFO-04 | 火山方舟密钥；用 2.6 还是 flash；个人还是企业账号 | 火山方舟控制台 | `ARK_API_KEY`、`config/models.yaml` | 缺，有 INFO-01 可以先不给 |
 | INFO-05 | 对象存储，要能给出公网链接 | 火山 TOS、阿里 OSS 或任何 S3 兼容的 | `S3_ENDPOINT`、`S3_BUCKET`、`S3_ACCESS_KEY`、`S3_SECRET_KEY`、`S3_PUBLIC_BASE` | 缺，用 Seedance 换产品才需要 |
-| INFO-06 | 千问密钥、业务空间编号、地域 | 阿里云百炼 | `DASHSCOPE_API_KEY`、`DASHSCOPE_BASE_URL` | 缺，上线前跟 INFO-07 有一个就行 |
-| INFO-07 | OpenAI 密钥，看图写分镜一把，生图一把 | OpenAI 平台 | `OPENAI_API_KEY`、`OPENAI_IMAGE_API_KEY`、`OPENAI_BASE_URL` | 填的是中转站的，现在不用。上线前换成官方的 |
+| INFO-06 | 千问密钥、业务空间编号、地域 | 阿里云百炼 | `DASHSCOPE_API_KEY`、`DASHSCOPE_BASE_URL` | 缺。想让用户在网页上选千问生图，就要填 |
+| INFO-07 | OpenAI 密钥，看图写分镜一把，生图一把 | OpenAI 平台 | `OPENAI_API_KEY`、`OPENAI_IMAGE_API_KEY`、`OPENAI_BASE_URL` | 填的是中转站的，现在不用。想让用户在网页上选 GPT Image，就换成官方的 |
 | INFO-08 | Claude 密钥 | Claude Console，先确认所在地区能用 | `ANTHROPIC_API_KEY`、`ANTHROPIC_BASE_URL` | 缺，上线前看图写分镜有一家就行 |
 | INFO-09 | DeepSeek 密钥 | DeepSeek 开放平台 | `DEEPSEEK_API_KEY` | 缺，同上 |
 | INFO-10 | MiniMax 官方密钥和站点 | MiniMax 开放平台 | `MINIMAX_API_KEY`、`MINIMAX_BASE_URL` | 可以不要 |
@@ -85,7 +85,8 @@ uv run python -m app.cli models
 ### INFO-07 OpenAI
 
 - 你给的中转站不用了：它的文字模型一次回答超过一分钟就断。密钥还留在 `.env` 里，不想留就自己删掉那三行的内容。
-- 换成官方的：填上官方的两把密钥，把 `OPENAI_BASE_URL` 清空。再到 `config/models.yaml` 最上面的 `prefer`，把 `gpt-sol` 加到 `vision`、`writer` 的最前面，`gpt-image-quality` 加到 `image` 的最前面。
+- 换成官方的：填上官方的两把密钥，把 `OPENAI_BASE_URL` 清空。GPT 的几个模型就能在网页上选了。
+- 想让它们当默认：到 `config/models.yaml` 最上面的 `prefer`，把 `gpt-sol` 加到 `vision`、`writer` 的最前面，`gpt-image-quality` 加到 `image` 的最前面。
 - 官方的生图模型可能要先做组织验证，在 OpenAI 后台的组织设置里。
 
 ### INFO-08 Claude
@@ -109,7 +110,7 @@ uv run python -m app.cli models
 
 ### INFO-14 测试素材
 
-- **产品图：** 清楚、不反光，最好有不同角度。有一张拿在手里的更好，模型才知道产品多大。
+- **产品图：** 清楚、不反光。**正面、侧面、背面、俯拍都来一张最好**：只有一张时，别的角度是 AI 推出来的，会不准。有一张拿在手里的更好，模型才知道产品多大。
 - **参考视频：** 5～60 秒，里面有的镜头有产品，有的没有。现在这条是 AI 做的，换得很顺；真人实拍的还没试过，你有了放进来再试一次。
 
 ### INFO-15 放大

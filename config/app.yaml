@@ -29,15 +29,17 @@ limits:                         # 控制花费，也免得传错东西
 worker: {projects: 3}           # 几个项目一起做。生图、写分镜能同时来，视频还是在服务器上排队一段段出
 web: {origins: []}              # 前端放在别的网址时，把它的网址写在这里，例如 https://shop.example.com。跟后端同一个网址的不用写
 review: false                   # 用户没选时：false 一键完成，中间不停；true 逐步确认
-gates: {sheet: true, frames: true, proof: true, clips: true}    # 选了逐步确认的，在哪几步停。frames 是有重画过的、或产品可能走样的格子才停
+gates: {looks: true, sheet: true, frames: true, proof: true, clips: true}    # 选了逐步确认的，在哪几步停。looks 是定妆照；frames 是有重画过的、或产品可能走样的格子才停
 retry: {network: 2}             # 断网、对方忙时自动再试几次
-auto_redraw: true               # 开拍前检查每张画面，产品走样、道具或手画错了就自动重画一次。false 只提醒，不重画。视频拍出来不好不会自动重拍，免得悄悄花钱
-usual_s: {product_card: 30, brief: 20, storyboard: 110, sheet: 120, keyframes: 320, clips: 280, ingest: 10, cut: 5, analyze: 70, plan: 2, proof: 190, swap_clips: 330, conform: 20, assemble: 20}   # 每一步平时要几秒，只给用户看进度用
+pick: [image, video, writer]    # 网页上让用户自己挑哪几样模型：image 画图，video 拍视频，writer 写分镜，vision 看图认产品。去掉哪个，网页上就不显示，用默认的
+auto_redraw: true               # 开拍前检查每张画面，产品走样、道具或手画错了、光线或人跟别的格对不上，就自动重画一次。false 只提醒，不重画。视频拍出来不好不会自动重拍，免得悄悄花钱
+usual_s: {product_card: 30, brief: 20, storyboard: 130, looks: 260, sheet: 120, keyframes: 320, clips: 280, ingest: 10, cut: 5, analyze: 70, plan: 2, proof: 190, swap_clips: 330, conform: 20, assemble: 20}   # 每一步平时要几秒，只给用户看进度用
 edit:
   head_s: 0.5                   # 每段开头去掉多少
   tail_s: 0.8                   # 每段结尾去掉多少
   slip_s: 0.3                   # 挑剪点时，每段最多前后挪多少，让切口两边的运动接得上
   color_match: true             # 每段对着自己的分镜图校色，段和段之间颜色才齐
+  tame_light: true              # 镜头里忽然闪白的，照分镜图把高光压回去
   sound_overlap_s: 0.25         # 硬切时声音比画面早进、晚走多少，听起来不断
   blend_s: 0.4                  # 接着上一段拍、或长镜头拆开时，重叠处淡化多久
   fps: 24                       # create 用；swap 跟原片一样

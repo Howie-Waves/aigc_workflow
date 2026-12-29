@@ -6,6 +6,9 @@ const moving = (status?: string) => status === "queued" || status === "running";
 
 export const useOptions = () => useQuery({ queryKey: ["options"], queryFn: api.options, staleTime: Infinity });
 
+/** 每个位置有哪些模型能挑。配置改了马上生效，所以每次打开页面都重新拿。 */
+export const useModels = () => useQuery({ queryKey: ["models"], queryFn: api.models });
+
 /** 干活的程序开着没有。连不上后端时 error 有值。 */
 export const useHealth = () => useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 8000, retry: false });
 
