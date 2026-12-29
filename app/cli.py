@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from app import db, documents, projects, storage
+from app import db, documents, projects, setup, storage
 from app.pipelines.run import TITLES, order
 from app.schemas import Brief
 
@@ -21,7 +21,7 @@ def show_models(a) -> None:
         print(f"\n{x['title']}（{role}）：" + (f"默认用 {x['default']}" if x["default"] else "还没有能用的"))
         for m in x["models"]:
             print(f"  {'✓' if m['usable'] else ' '} {m['name']:<20}{m['reason'] or ''}" + (f"  换产品还{m['swap_reason']}" if m["usable"] and m.get("swap_reason") else ""))
-    print("\n缺的东西去哪拿、填到哪，见 INFO_NEEDED.md")
+    print("\n缺的东西去哪拿、填到哪，看 配置说明.md")
 
 
 def create(a) -> None:
@@ -145,6 +145,8 @@ def main() -> None:
     pick += [("--resolution", {"metavar": "清晰度", "help": "480p 或 720p，能选的写在 config/app.yaml 的 video.resolutions"}),
              ("--review", {"action": argparse.BooleanOptionalAction, "default": None, "help": "逐步确认。--no-review 是一键完成，中间不停"})]
     pid = ("id", {"help": "项目编号"})
+    command("setup", lambda a: setup.ask(), "第一次用：一步一步问你，把 .env 填好")
+    command("check", lambda a: setup.check(), "查一遍配置：密钥对不对、显卡电脑连不连得上、缺不缺东西")
     command("models", show_models, "四个位置各有哪些模型、哪个缺密钥")
     command("create", create, "从产品图生成一条视频", ("images", {"nargs": "+", "metavar": "图", "help": "产品图，一张或几张"}),
             ("--mode", {"choices": ["auto", "guided", "raw", "script"], "help": "auto 只给图；guided 回答几个问题；raw 用自己的提示词；script 用自己写好的脚本"}),

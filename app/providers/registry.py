@@ -69,10 +69,12 @@ def pick(cfg: dict, role: str, env: Mapping[str, str], want: str | None = None, 
         if reason is None:
             return name
         reasons.append(f"{title(cfg, name)} {reason}")
-    raise MissingInfo(f"{WORK[role]}还没有能用的模型：{'；'.join(reasons)}。去哪拿见 INFO_NEEDED.md")
+    raise MissingInfo(f"{WORK[role]}还没有能用的模型：{'；'.join(reasons)}。怎么配看 配置说明.md")
 
 
 def make(name: str, role: str, settings):
     """按清单里的名字造出一个能用的模型。驱动文件叫什么，也写在清单里。"""
     entry = settings.models["models"][name]
+    if theirs := settings.env.get(entry.get("model_env", "")):
+        entry = entry | {"model": theirs}
     return importlib.import_module(f"app.providers.{entry['driver']}").make(entry, settings, role)

@@ -35,7 +35,9 @@ def _address(key: str, value: str) -> str:
 
 def load() -> Settings:
     env = {k: _address(k, v.strip()) for k, v in dotenv_values(ROOT / ".env").items() if v and v.strip()}
-    return Settings(env=env, models=_yaml("models.yaml"), app=_yaml("app.yaml"), form=_yaml("brief_form.yaml"))
+    models = _yaml("models.yaml")
+    env |= {k: env[other] for k, other in models.get("same_as", {}).items() if k not in env and other in env}
+    return Settings(env=env, models=models, app=_yaml("app.yaml"), form=_yaml("brief_form.yaml"))
 
 
 def fill(text: str, values: dict, where: str = "提示词") -> str:

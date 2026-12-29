@@ -13,7 +13,7 @@ print "\nAI 电商视频，正在打开……"
 answers && { print "已经开着了。"; show; exit 0; }
 for tool in uv ffmpeg node; do command -v $tool >/dev/null || fail "这台电脑还没装 $tool。先在终端里敲：brew install uv ffmpeg node"; done
 for port in $API $WEB; do lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1 && fail "$port 这个端口被别的程序占着。可能是上次没关干净，重启电脑再试。"; done
-[[ -f .env ]] || { cp .env.example .env; print "新建了 .env，还没填。填什么看 INFO_NEEDED.md。"; }
+[[ -f .env ]] || { cp .env.example .env; print "还没填配置。关掉这个窗口，双击“新电脑先点这个.command”，它会一步一步问你。"; }
 mkdir -p data/logs
 [[ -d .venv ]] || { print "第一次用，装后端要用的东西，几分钟……"; uv sync || fail "没装上，看看网络，再双击一次。"; }
 [[ -d web/node_modules ]] || { print "第一次用，装网页要用的东西，一两分钟……"; npm --prefix web install || fail "没装上，看看网络，再双击一次。"; }
