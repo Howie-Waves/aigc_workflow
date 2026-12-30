@@ -25,7 +25,7 @@ from app.schemas import VideoCaps, VideoRequest
 T = TypeVar("T", bound=BaseModel)
 # 后来才加的字段和它们的默认值。没用上的不算进指纹，不然加一个字段，以前做好的项目就全都要重做。以后加字段也写到这里
 ADDED = {"script": None, "speak": None, "subtitles": None, "voice": "", "speaker": "", "person": None, "scene": 1, "people": [], "photo": 1, "scenes": [], "cast": [], "views": [], "size": ""}
-APART = {"review", "resolution"}       # 这两样不进要求的指纹：确不确认不影响结果；清晰度只影响拍和剪，那两步自己会算进去，前面的不用重做
+APART = {"review", "resolution", "font"}       # 这几样不进要求的指纹：确不确认不影响结果；清晰度只影响拍和剪，字体只影响剪，那两步自己会算进去，前面的不用重做
 
 TITLES = {
     "product_card": "看图认产品", "brief": "定要求", "storyboard": "写分镜", "looks": "拍定妆照", "sheet": "画分镜图", "keyframes": "切成每个镜头的画面", "clips": "生成视频",
@@ -127,9 +127,12 @@ class Run:
         self.dir = storage.project_dir(self.pid)
         self.models: dict[str, str] = project["models"]
         self.choices: dict = project["choices"]
+        self.keep: list[str] = self.choices.get("keep", [])                                                  # 这几步照用做好的，见 projects._kept
         self.market = project["brief"].get("market")
         self.resolution: str = project["brief"].get("resolution") or self.app["video"]["resolution"]       # 拍多清晰、成片多大，只看这里
         self.short_side = lines(self.resolution)
+        font = project["brief"].get("font")
+        self.font: str = font if font in self.app["fonts"] else self.edit["font"]                           # 画面上的字用哪种字体，名字见 config/app.yaml 的 fonts。选过的后来拿掉了，就用默认的
         self.review = project["brief"].get("review") is not False                                           # 以前做的项目没有这一项，都是逐步确认的
         paths = [Path(a["path"]) for a in map(db.asset, project["assets"]) if a]
         self.images = [p for p in paths if storage.kind_of(p.name) == "image"]
@@ -233,12 +236,16 @@ class Run:
     def step(self, name: str, inputs: object, work: Callable[[], dict], gate: Callable[[dict], bool] = lambda out: False, item: str = "") -> dict:
         """做一步，或者跳过。item 是大步骤里的一小件，例如第几格、第几段。"""
         key, row = digest(inputs, 0 if item else self.nonce(name)), db.step(self.pid, name, item)
+        if not item and name in self.keep and row and row["status"] == "done" and row["fingerprint"] != key:         # 做好以后程序或配置更新过，才对不上的。记成现在的，下次就对得上了
+            db.save_step(self.pid, name, fingerprint=key)
+            row["fingerprint"] = key
         if self.fresh(row, key):
             if row["status"] == "needs_confirm":
                 raise Pause(name)
             if row["status"] == "stale":
                 db.save_step(self.pid, name, item, status="done")
             return row["outputs"]
+        self.keep = []                          # 前面真的重做了一步，后面的就都要重新看过
         if not item:
             self.say(f"{TITLES[name]}……")
             steps = order(self.project)

@@ -72,7 +72,7 @@ def upload(paths: list[str]) -> list[str]:
 
 
 def both(a) -> dict:
-    return {"resolution": a.resolution, "review": a.review}
+    return {"resolution": a.resolution, "review": a.review, "font": a.font}
 
 
 def chosen(a) -> dict[str, str]:
@@ -143,6 +143,7 @@ def main() -> None:
     pick = [(f"--{role}", {"metavar": "模型", "help": f"{text}用哪个模型，名字见 models 命令"}) for role, text in projects.ROLES.items()]
     pick.append(("--fake", {"action": "store_true", "help": "四个位置都用假模型，空跑一遍看流程，不花钱"}))
     pick += [("--resolution", {"metavar": "清晰度", "help": "480p 或 720p，能选的写在 config/app.yaml 的 video.resolutions"}),
+             ("--font", {"metavar": "字体", "help": "画面上的字用哪种字体，能选的写在 config/app.yaml 的 fonts"}),
              ("--review", {"action": argparse.BooleanOptionalAction, "default": None, "help": "逐步确认。--no-review 是一键完成，中间不停"})]
     pid = ("id", {"help": "项目编号"})
     command("setup", lambda a: setup.ask(), "第一次用：一步一步问你，把 .env 填好")

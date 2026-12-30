@@ -31,14 +31,6 @@ class Overlay:
 
 
 @dataclass
-class Sound:
-    clip_volume: float = 1.0
-    loudest: float | None = None                # 一段最响到多少 LUFS，超过的压下来。有人说话的片子常常太响，段和段之间也不一样响
-    overlap_s: float = 0.25                     # 硬切时声音比画面早进、晚走多少
-    bgm: Path | None = None
-
-
-@dataclass
 class _Graph:
     """攒输入文件和滤镜，最后一次交给 FFmpeg。"""
     inputs: list = field(default_factory=list)
@@ -52,8 +44,9 @@ class _Graph:
 
 
 def compose(out: Path, size: tuple[int, int], fps: float, total_s: float, pieces: list[Piece], overlays: list[Overlay] = [],
-            base: Path | None = None, sound: Sound = Sound(), quality: list[str] | None = None) -> Path:
-    """base：垫在最下面的原片，画面和声音都用它的，pieces 只盖住要换的地方。没有 base 就从空白开始排。quality：后面还要再压一次的，用 ffmpeg.CLEAN。"""
+            base: Path | None = None, sound: Path | None = None, quality: list[str] | None = None) -> Path:
+    """base：垫在最下面的原片，画面和声音都用它的，pieces 只盖住要换的地方。没有 base 就从空白开始排。sound：混好的声音，不给就把每截自带的接起来。
+    quality：后面还要再压一次的，用 ffmpeg.CLEAN。"""
     w, h = size
     g = _Graph()
     pieces = [replace(p, blend_s=round(p.blend_s * fps) / fps) for p in pieces]       # 淡化也凑到整帧。不然接口上那一帧还没淡满，前一截已经收了，会暗一下
@@ -94,8 +87,10 @@ def compose(out: Path, size: tuple[int, int], fps: float, total_s: float, pieces
     g.chains.append(f"[{last}]format=yuv420p[video]")
     if base:
         voice = "0:a:0"
+    elif sound:
+        voice = f"{g.add('-i', sound)}:a:0"
     else:
-        _mix(g, pieces, total_s, sound)
+        _join(g, pieces, total_s)
         voice = "[sound]"
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_name(f".{out.stem}.part.mp4")
@@ -106,33 +101,27 @@ def compose(out: Path, size: tuple[int, int], fps: float, total_s: float, pieces
     return out
 
 
-def _mix(g: _Graph, pieces: list[Piece], total_s: float, sound: Sound) -> None:
-    """每段自带的声音：硬切处早进晚走，交叉着过去；接着拍的地方跟画面一起淡化。再垫上背景音乐。"""
+def voiced(film: Path, sound: Path, out: Path) -> Path:
+    """给片子配上混好的声音，画面原样不动。"""
+    part = out.with_name(f".{out.stem}.part.mp4")
+    ffmpeg.run(["-i", film, "-i", sound, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", *ffmpeg.SOUND, "-movflags", "+faststart", part])
+    part.replace(out)
+    return out
+
+
+def _join(g: _Graph, pieces: list[Piece], total_s: float) -> None:
+    """每截自带的声音接起来：淡化的地方跟画面一起交叉着过去，其他地方直接接。"""
     names = []
     for n, p in enumerate(pieces):
-        info = ffmpeg.probe(p.file)
-        if not info.has_audio:
+        if not ffmpeg.probe(p.file).has_audio:
             continue
-        after = pieces[n + 1] if n + 1 < len(pieces) else None
-        before = p.blend_s or (min(sound.overlap_s, p.use_from) if n else 0.0)
-        beyond = 0.0 if after is None or after.blend_s else max(0.0, min(sound.overlap_s, info.duration_s - p.use_to))
-        fade_in = p.blend_s or max(0.03, before * 2)
-        fade_out = after.blend_s if after and after.blend_s else max(0.03, beyond * 2) if after else 0.25
-        length = before + p.use_to - p.use_from + beyond
-        fade_in, fade_out = min(fade_in, length / 2), min(fade_out, length / 2)
-        i = g.add("-ss", f"{max(0.0, p.use_from - before):.6f}", "-t", f"{length:.6f}", "-i", p.file)
-        curve = "tri" if p.blend_s else "qsin"
-        volume = sound.clip_volume
-        if sound.loudest is not None and (loud := ffmpeg.loudness(p.file)) is not None and loud > sound.loudest:
-            volume *= 10 ** ((sound.loudest - loud) / 20)
+        after = pieces[n + 1].blend_s if n + 1 < len(pieces) else 0.0
+        length = p.blend_s + p.use_to - p.use_from
+        fade_in, fade_out = p.blend_s or 0.01, after or 0.01
+        i = g.add("-ss", f"{max(0.0, p.use_from - p.blend_s):.6f}", "-t", f"{length:.6f}", "-i", p.file)
         g.chains.append(f"[{i}:a:0]aresample={RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS,"
-                        f"afade=t=in:d={fade_in:.6f}:curve={curve},afade=t=out:st={length - fade_out:.6f}:d={fade_out:.6f}:curve={'tri' if after and after.blend_s else 'qsin'},"
-                        f"volume={volume:.4f},adelay={round(max(0.0, p.start_s - before) * RATE)}S:all=1[a{n}]")
+                        f"afade=t=in:d={fade_in:.6f}:curve=tri,afade=t=out:st={length - fade_out:.6f}:d={fade_out:.6f}:curve=tri,adelay={round(max(0.0, p.start_s - p.blend_s) * RATE)}S:all=1[a{n}]")
         names.append(f"[a{n}]")
-    if sound.bgm:
-        i = g.add("-stream_loop", -1, "-t", f"{total_s:.6f}", "-i", sound.bgm)
-        g.chains.append(f"[{i}:a:0]aresample={RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,afade=t=in:d=0.3,afade=t=out:st={max(0.0, total_s - 1.5):.6f}:d=1.5[bgm]")
-        names.append("[bgm]")
     if not names:
         i = g.add("-f", "lavfi", "-i", f"anullsrc=r={RATE}:cl=stereo")
         names.append(f"[{i}:a:0]")

@@ -1,7 +1,6 @@
 """功能一：从产品图到成片。swap 里“别人的视频”照结构重拍，也从 film() 往下走。"""
 import math
 import re
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -9,15 +8,15 @@ import yaml
 from PIL import Image
 
 from app import db, policy, settings
-from app.media import assemble, captions, ffmpeg, grid, joins, polish
+from app.media import assemble, ffmpeg, grid, joins
 from app.pipelines import looks as portraits
-from app.pipelines import music, own_prompt, own_script, planner, quality, script
+from app.pipelines import edit, own_prompt, own_script, planner, quality, script
 from app.pipelines.looks import Looks, photo_of
 from app.pipelines.quality import SAME_VIEW, fitting, joined, lineup, mend, spell, wrong
 from app.pipelines.run import Job, Pause, Run, digest
-from app.providers.common import ProviderError, log_detail
+from app.providers.common import ProviderError
 from app.providers.registry import STORAGE, MissingInfo
-from app.schemas import (Brief, Keyframe, Outline, Pictures, ProductCard, PromptPart, RawNumbers, Script, ScriptShot, Shot, Storyboard, Suggestions, TakePlan, TakeShot, VideoCaps, VideoMode,
+from app.schemas import (Brief, Keyframe, Outline, Pictures, ProductCard, PromptPart, RawNumbers, Script, ScriptShot, Shot, Storyboard, Suggestions, TakePlan, VideoCaps, VideoMode,
                          VideoRequest)
 
 PER_SHEET = 9             # 一张分镜图最多几格
@@ -66,7 +65,7 @@ def film(r: Run, card: ProductCard, brief: Brief, board: Storyboard) -> None:
     """有了分镜以后的部分。"""
     looks = portraits.make(r, card, brief, board)
     frames = keyframes(r, card, brief, board, looks, *sheets(r, brief, board, looks))
-    finish(r, card, brief, board, frames, clips(r, brief, board, frames, looks))
+    edit.finish(r, card, brief, board, frames, clips(r, brief, board, frames, looks))
 
 
 # ---------- 1. 认产品 ----------
@@ -385,15 +384,6 @@ def usable_caps(r: Run, name: str) -> tuple[VideoCaps, list[str]]:
     return caps, []
 
 
-def runs_of(plan: TakePlan) -> list[list[TakeShot]]:
-    out: list[list[TakeShot]] = []
-    for t in plan.shots:
-        if t.cut_in or not out:
-            out.append([])
-        out[-1].append(t)
-    return out
-
-
 def clips(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path], looks: Looks) -> dict:
     """默认能一段出完就一段出完。以后只改了其中几个镜头，就只补拍那几个连续镜头，盖在原来的上面。"""
     main, rules = r.models["video"], r.app["create"]
@@ -424,7 +414,7 @@ def clips(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path], look
         """这一段已经有了，只差几个镜头：返回要补拍哪几小段。接不上或不划算，就返回 None，整段重做。"""
         if not row or row["status"] != "done" or not r.whole(row) or row["outputs"]["shape"] != shape:
             return None
-        parts = runs_of(plan)
+        parts = edit.runs_of(plan)
         changed = [n for n, p in enumerate(parts) if any(row["outputs"]["marks"][str(t.shot)] != marks[str(t.shot)] for t in p)]
         tied = {0} if plan.seam_in in JOINED else set()         # 头或尾跟邻段的画面是连着的，单独补拍就接不上了
         tied |= {len(parts) - 1} if after and after.seam_in in JOINED else set()
@@ -476,7 +466,7 @@ def clips(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path], look
 def evened(r: Run, plan: TakePlan, file: str, frames: dict[int, Path]) -> str:
     """拍出来忽然闪白的地方，照分镜图压回去。没有闪白就用原来的。"""
     clip = r.dir / file
-    how = joins.tame(ffmpeg.read(clip), ffmpeg.probe(clip).fps, [[(t.at_s, joins.white(joins.small(frames[t.shot]))) for t in part] for part in runs_of(plan)])
+    how = joins.tame(ffmpeg.read(clip), ffmpeg.probe(clip).fps, [[(t.at_s, joins.white(joins.small(frames[t.shot]))) for t in part] for part in edit.runs_of(plan)])
     if how.min() > 0.9:
         return file
     return str(ffmpeg.press(clip, r.path(file.replace(".mp4", "-even.mp4")), how, joins.KNEE).relative_to(r.dir))
@@ -618,7 +608,7 @@ def raw_video(r: Run, brief: Brief) -> None:
 
     def cutting():
         length = min(brief.duration_s, ffmpeg.probe(clip).duration_s)
-        return export(r, brief, [assemble.Piece(clip, 0, 0, length)], length, [], [], brief.raw_prompt)
+        return edit.straight(r, brief, [assemble.Piece(clip, 0, 0, length)], [])
 
     r.step("assemble", [clip, r.edit, r.resolution, brief.ratio, policy.ai_label(r.app)], cutting)
 
@@ -669,7 +659,7 @@ def raw_parts(r: Run, brief: Brief, caps: VideoCaps, room: planner.Room, cells: 
 
     def cutting():
         pieces, cuts, odd = seamed(r, takes, clips)
-        out = export(r, brief, pieces, brief.duration_s, [], cuts, brief.raw_prompt)
+        out = edit.straight(r, brief, pieces, cuts)
         return out | {"notes": odd + out["notes"]}
 
     r.step("assemble", [clips, takes, r.edit, r.resolution, brief.ratio, policy.ai_label(r.app)], cutting)
@@ -694,111 +684,3 @@ def seamed(r: Run, plans: list[TakePlan], clips: list[Path]) -> tuple[list[assem
         pieces.append(piece)
         at += plan.use_to - plan.use_from
     return pieces, cuts, notes
-
-
-# ---------- 7. 剪辑 ----------
-def finish(r: Run, card: ProductCard, brief: Brief, board: Storyboard, frames: dict[int, Path], made: dict) -> None:
-    plans, patches = [TakePlan(**p) for p in made["data"]["takes"]], {p["shots"][0]["shot"]: TakePlan(**p) for p in made["data"]["patches"]}
-
-    def work():
-        times = {t.shot: (t.start_s, t.start_s + t.duration_s) for p in plans for t in p.shots}
-        quiet = {s.index for s in board.shots if not (brief.talks and s.voiceover.strip())}
-        size, parts, texts = assemble.out_size(brief.ratio, r.short_side), timeline(r, plans, patches, made["clips"], frames, quiet), []
-        cuts = [times[b.index][0] for a, b in zip(board.shots, board.shots[1:]) if not a.flows_into_next]
-        for s in board.shots:
-            (at, end), said = times[s.index], captions.phrases(s.voiceover, size) if brief.subtitled else []
-            big = "title" if said else "hero" if s is board.shots[-1] and end - at >= 1.5 else "caption"        # 片尾定版的字大一号
-            words = [(title, big, at, end)] if (title := captions.tidy(s.on_screen_text)) else []
-            if card.price and s is board.shots[-1]:             # 价格放在最后一个镜头
-                words.append((card.price, "price", at, end))
-            lasts = min(end - at, own_script.talk_s(s.voiceover, r.app["script"]) * 1.3 + 0.6)       # 台词的字幕跟着话走：话说完以后画面还长的，字幕早一点收
-            for text, share in said:
-                words.append((text, "line", at, at + lasts * share))
-                at += lasts * share
-            with tempfile.TemporaryDirectory() as side:         # 看着拍出来的真画面挑地方，不然字会压在产品上
-                under, taken = glimpses(parts, *times[s.index], Path(side)) if words else [], []
-                for text, kind, a, b in words:
-                    got = captions.place(text, size, kind, under, [x for x, _ in said] if kind == "line" else [], taken)
-                    got.start_s, got.end_s = a + (0.2 if a in cuts and kind != "line" else 0.05), b - 0.05        # 切口上先让转场走完，字再出来
-                    texts.append(got)
-                    taken += [got.box] if kind != "line" else []        # 几条台词是轮流出现的，不用互相躲
-        return export(r, brief, parts, max(b for _, b in times.values()), texts, cuts, f"{board.title}。{board.concept}")
-
-    files = [r.dir / f for f in made["clips"].values()]
-    texts = [[s.index, s.on_screen_text, *([s.voiceover] if brief.subtitled else [])] for s in board.shots]
-    r.step("assemble", [made["data"], files, frames, texts, card.price, r.edit, r.resolution, brief.ratio, policy.ai_label(r.app)], work)
-
-
-def glimpses(parts: list[assemble.Piece], a: float, b: float, side: Path) -> list[Path]:
-    """成片的 a 到 b 秒之间，画面是什么样：从头到尾看五眼。"""
-    out = []
-    for t in (a + 0.1 + (b - a - 0.2) * n / 4 for n in range(5)):
-        p = next(p for p in reversed(parts) if p.start_s <= t)
-        out.append(ffmpeg.frame(p.file, p.use_from + t - p.start_s, side / f"{round(t * 1000)}.png"))
-    return out
-
-
-def timeline(r: Run, plans: list[TakePlan], patches: dict[int, TakePlan], files: dict[str, str], frames: dict[int, Path], quiet: set[int]) -> list[assemble.Piece]:
-    """把每一段放到时间线上：补拍的盖掉原来的，剪点挑两边运动接得上的，颜色对着分镜图校。quiet：没人说话的镜头，只有它们的剪点能挪，不然会剪掉半个字。"""
-    items = []
-    for i, plan in enumerate(plans):
-        clip, offset, parts = r.dir / files[f"take-{plan.take}"], plan.use_from - plan.shots[0].start_s, runs_of(plan)
-        # 接着上一段拍的，和本来连着、没办法才断开的，淡化过去。续拍只返回新内容的模型没有重叠的画面，直接接上
-        overlap = min(r.edit["blend_s"], plan.use_from) if plan.seam_in == "extend" or plan.seam_in == "cut" and not plan.shots[0].cut_in else 0.0
-        fixed = plan.seam_in in JOINED or i + 1 < len(plans) and plans[i + 1].seam_in in JOINED
-        for n, part in enumerate(parts):
-            start, end = part[0].start_s, part[-1].start_s + part[-1].duration_s
-            still = all(t.shot in quiet for t in part)
-            if patch := patches.get(part[0].shot):
-                items.append({"file": r.dir / files[f"patch-{part[0].shot}"], "plan": patch, "start": start, "use_from": patch.use_from, "use_to": patch.use_to,
-                              "blend": 0.0, "loose": still, "cut": True})
-            elif items and n and items[-1]["file"] == clip:         # 跟前一截本来就是连着的，不用断开
-                items[-1]["use_to"] = end + offset
-            else:                               # 只有一个连续镜头、两头又都是硬切的，才能前后挪；里面有切点的，挪了会跟字幕对不上
-                items.append({"file": clip, "plan": plan, "start": start, "use_from": start + offset, "use_to": end + offset, "blend": overlap if n == 0 else 0.0,
-                              "loose": still and len(parts) == 1 and overlap == 0 and not fixed, "cut": n > 0 or overlap == 0})
-    seen = {x["file"]: ffmpeg.read(x["file"]) for x in items}
-    if len(items) > 1:
-        moves = {f: joins.motion(v) for f, v in seen.items()}
-        rates = {ffmpeg.probe(f).fps for f in seen}
-        if len(rates) == 1:                     # 帧率不一样的几段没法逐帧比，就按原来的剪点
-            for x, move in zip(items, joins.slip([x | {"motion": moves[x["file"]]} for x in items], rates.pop(), r.edit["slip_s"])):
-                x["use_from"], x["use_to"] = x["use_from"] + move, x["use_to"] + move
-    for x in items:
-        x["gain"] = (1.0, 1.0, 1.0)
-        if r.edit["color_match"]:
-            rate = ffmpeg.probe(x["file"]).fps
-            x["gain"] = joins.gain([joins.at(seen[x["file"]], t.at_s, rate) for t in x["plan"].shots], [joins.small(frames[t.shot]) for t in x["plan"].shots])
-    return [assemble.Piece(x["file"], x["start"], x["use_from"], x["use_to"], x["blend"], x["gain"]) for x in items]
-
-
-def export(r: Run, brief: Brief, parts: list[assemble.Piece], total: float, texts: list[captions.Words], cuts: list[float], about: str) -> dict:
-    """先剪出一条没有字的底片，声音都在里面；再加动态字幕和转场。cuts 是哪几处硬切，about 是这条片子讲什么，配乐用。"""
-    edit, notes, plates = r.edit, [], []
-    size = assemble.out_size(brief.ratio, r.short_side)
-    if policy.ai_label(r.app):
-        captions.draw("AI 生成", size, r.path("captions/label.png"), "label")
-        plates.append(r.path("captions/label.png"))
-    if edit["logo"]:
-        plates.append(captions.logo(settings.ROOT / edit["logo"], size, r.path("captions/logo.png")))
-    bgm = music.score(r, brief, about, total, cuts, notes)
-    # 有人说话时，声音不能压低，硬切处也不能早进晚走，不然两句话会叠在一起
-    sound = assemble.Sound(clip_volume=edit["clip_sfx_volume"] if bgm and not brief.talks else 1.0, overlap_s=0.05 if brief.talks else edit["sound_overlap_s"], bgm=bgm, loudest=edit["loudest"])
-    final, base = r.path("final.mp4"), r.path("edit/base.mp4")
-    done = False
-    if edit["motion"]:
-        try:
-            assemble.compose(base, size, edit["fps"], total, parts, sound=sound, quality=ffmpeg.CLEAN)
-            polish.film(base, final, texts, polish.cuts_for(base, cuts, total), plates, r.path("edit/page"))
-            done = True
-        except ffmpeg.MediaError as e:
-            notes.append(f"动态字幕和转场这次没做成，先用了普通字幕。{log_detail('polish', str(e))}")
-        finally:
-            base.unlink(missing_ok=True)
-    if not done:
-        if texts and not captions.find_font(20)[1]:
-            notes.append("字幕用的是电脑自带的字体，正式发布前要换成有商用授权的")
-        overlays = [assemble.Overlay(captions.paint(x, size, r.path(f"captions/{n:02d}.png")), x.start_s, x.end_s) for n, x in enumerate(texts, 1)]
-        assemble.compose(final, size, edit["fps"], total, parts, [*overlays, *(assemble.Overlay(p, 0, total) for p in plates)], sound=sound)
-    return {"files": {"final.mp4": "final.mp4"}, "seconds": total, "notes": notes,
-            "parts": [{"file": p.file.name, "from": round(p.start_s, 3), "to": round(p.end_s, 3)} for p in parts]}

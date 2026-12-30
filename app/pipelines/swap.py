@@ -320,7 +320,7 @@ def finish(r: Run, analysis: SourceAnalysis, segments: list[SegmentPlan], source
         parts = [assemble.Piece(p, s.clip_from + s.use_from, s.use_from, s.use_to, s.blend_in_s, tuple(g)) for p, s, g in zip(files, segments, gains)]
         size, label = film_size(r, analysis), []
         if policy.ai_label(r.app):
-            captions.draw("AI 生成", size, r.path("captions/label.png"), "label")
+            captions.label("AI 生成", size, r.path("captions/label.png"))
             label = [assemble.Overlay(r.path("captions/label.png"), 0, analysis.duration_s)]
         assemble.compose(r.path("final.mp4"), size, analysis.fps, analysis.duration_s, parts, label, base=source)
         return {"files": {"final.mp4": "final.mp4"}, "seconds": analysis.duration_s,

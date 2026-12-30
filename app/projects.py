@@ -66,10 +66,12 @@ def new(kind: str, files: list[str], brief: Brief, models: dict[str, str] = {}, 
 
 
 def _chosen(brief: Brief, app: dict) -> Brief:
-    """清晰度和要不要逐步确认，两种项目都有。没选的用默认值。"""
+    """清晰度、字体和要不要逐步确认，两种项目都有。没选的用默认值。"""
     want = brief.resolution or app["video"]["resolution"]
     if want not in (some := app["video"]["resolutions"]):
         raise ValueError(f"没有 {want} 这一档，可以选 {'、'.join(some)}")
+    if brief.font and brief.font not in app["fonts"]:
+        raise ValueError(f"没有“{brief.font}”这种字体，可以选 {'、'.join(app['fonts'])}")
     return brief.model_copy(update={"resolution": want, "review": app["review"] if brief.review is None else brief.review})
 
 
@@ -105,9 +107,11 @@ def run(pid: str, say: Callable[[str], None] = print) -> dict:
     return get(pid)
 
 
-def _go(pid: str, here: bool, passed: str | None = None, **values) -> None:
-    """接着跑。passed：刚过的是哪一关。"""
-    values |= {"status": "running" if here else "queued", "runner": os.getpid() if here else None, "error": None}
+def _go(pid: str, here: bool, passed: str | None = None, keep: list[str] = [], **values) -> None:
+    """接着跑。passed：刚过的是哪一关。keep：哪几步照用做好的。"""
+    choices = values["choices"] if "choices" in values else get(pid)["choices"]
+    values |= {"status": "running" if here else "queued", "runner": os.getpid() if here else None, "error": None,
+               "choices": {k: v for k, v in choices.items() if k != "keep"} | ({"keep": keep} if keep else {})}
     db.pass_gate(pid, passed, **values) if passed else db.change_project(pid, **values)
 
 
@@ -282,7 +286,7 @@ def redo(pid: str, step: str | None = None, model: str | None = None, here: bool
     """重做一步，后面受影响的会跟着重做。不说哪一步，就从停下的地方接着跑。"""
     p = _idle(pid)
     if step is None:
-        return _go(pid, here)
+        return _go(pid, here, keep=_kept(p))
     row = _row(p, step)
     changes = {}
     if model:
@@ -294,7 +298,7 @@ def redo(pid: str, step: str | None = None, model: str | None = None, here: bool
         choices.pop("shot_model", None)
     if row and row["status"] in MADE:           # 上次失败的不用记：接着跑就行，已经提交的视频会接着等，不会重复花钱
         choices = _again(choices, step)
-    _go(pid, here, choices=choices, **changes)
+    _go(pid, here, keep=[] if model else _kept(p, step), choices=choices, **changes)
 
 
 def redo_shot(pid: str, index: int, what: str | None = None, model: str | None = None, here: bool = False) -> None:
@@ -327,7 +331,7 @@ def redo_shot(pid: str, index: int, what: str | None = None, model: str | None =
         choices = choices | {"shot_model": choices.get("shot_model", {}) | {str(index): _usable(p, "video", model)}}
     elif model:
         changes["models"] = p["models"] | {"image": _usable(p, "image", model)}
-    _go(pid, here, choices=choices, **changes)
+    _go(pid, here, keep=[] if model else _kept(p, step), choices=choices, **changes)
 
 
 def _usable(p: dict, role: str, name: str) -> str:
@@ -340,6 +344,15 @@ def hide(pid: str) -> None:
     p = _idle(pid)
     stop = {"status": "failed", "error": "已经从列表里拿掉了"} if p["status"] == "queued" else {}       # 还在排队的，不要再去花钱
     db.change_project(pid, choices=p["choices"] | {"hidden": True}, **stop)
+
+
+def _kept(p: dict, step: str | None = None) -> list[str]:
+    """片子已经做完、只重做其中一步的，它前面那几步照用，程序和配置更新过也不重做。不然重剪一次，可能连视频都重拍。上次没跑完的，还照上次说的。顺便换了模型的不能照用：每家一段拍得了多长不一样，分镜可能也要改。"""
+    steps = order(p)
+    before = steps[:steps.index(step)] if step else steps
+    if p["status"] == "done":
+        return before if step else []
+    return [s for s in p["choices"].get("keep", []) if s in before]
 
 
 def _again(choices: dict, name: str) -> dict:

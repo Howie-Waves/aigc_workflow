@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- 动态字幕和转场长什么样，都在这一个文件里。字放哪、几点出现、哪里转场，由 app/media/polish.py 算好填进 FILM。
+<!-- 字幕、花字、片尾和转场长什么样，都在这一个文件里。字放哪、几点出现、什么颜色，由 app/media/captions.py 和 polish.py 算好填进 FILM。
      每一帧都只由 t（第几秒）决定，不能用随机数和计时器，不然画出来会乱。 -->
 <html lang="zh">
 <head>
@@ -8,105 +8,160 @@
 /*FONTS*/
 * { margin: 0; box-sizing: border-box; }
 body { background: #000; }
-#film { position: relative; overflow: hidden; background: #000; font-family: "Film", sans-serif; color: #fff; }
-#lens, #cam, #cam video, #light, .plate { position: absolute; inset: 0; width: 100%; height: 100%; }
-#cam { transform-origin: 50% 50%; }
+#film { position: relative; overflow: hidden; background: #000; font-family: "Film", sans-serif; }
+#cam, #cam video, .full { position: absolute; inset: 0; width: 100%; height: 100%; }
 #cam video { object-fit: cover; }
-#light { background: #fffaf2; opacity: 0; }
-.word { position: absolute; transform: translateX(-50%); white-space: pre; text-align: center; line-height: 1.35; font-weight: 600; opacity: 0;
-  text-shadow: 0 0 0.12em rgb(0 0 0 / 0.55), 0 0.04em 0.5em rgb(0 0 0 / 0.6), 0 0 1.1em rgb(0 0 0 / 0.4); }
-.word i { display: inline-block; font-style: normal; white-space: pre; }
-.word hr { height: max(2px, 0.05em); width: 1.5em; margin: 0.1em auto 0; border: 0; background: #fff; box-shadow: 0 0 0.4em rgb(0 0 0 / 0.5); }
+#under, #leak, .cloud { opacity: 0; }
+#leak { mix-blend-mode: screen; }
+#leak i { position: absolute; border-radius: 50%; }
+
+/* 一组字。颜色按底下的画面分两套：平时浅色的字、深色的影子；画面亮的时候反过来 */
+.words { position: absolute; opacity: 0; --ink: #fff8ee; --big: var(--accent); --halo: rgb(var(--deep) / 0.72); }
+.dark { --ink: #26272c; --big: #17181c; --halo: rgb(255 255 255 / 0.55); }
+.plain { --big: #fffdf8; }
+/* 字底下化开的一小片影子，只有字那么宽。正好有产品印的字经过，也在这里化掉 */
+.cloud { position: absolute; background: rgb(var(--shade) / 0.46); -webkit-mask-composite: source-in; mask-composite: intersect; }
+.row { white-space: pre; color: var(--ink); text-shadow: 0 0.04em 0.12em var(--halo), 0 0 0.55em var(--halo); }
+.row i { display: inline-block; font-style: normal; white-space: pre; text-indent: 0; }
 .line { font-weight: 500; }
-.hero { font-weight: 700; }
-.price { padding: 0.12em 0.6em; border-radius: 0.4em; background: rgb(0 0 0 / 0.62); text-shadow: none; font-weight: 700; }
+.main { font-weight: 500; color: var(--big); }
+.note, .tail { font-weight: 400; }
+.price { font-weight: 600; color: var(--big); }
+.tall .row { position: absolute; top: 0; }
+.tall .row i { display: block; text-align: center; }
+.stem { position: absolute; top: 0.2em; width: 1px; height: 100%; background: linear-gradient(var(--big), transparent); transform-origin: 0 0; }
+
+/* 片尾的名字：一道光从字上慢慢扫过去 */
+.name { font-weight: 500; text-shadow: none; filter: drop-shadow(0 0.02em 0.22em var(--halo)); }
+.name i { color: transparent; -webkit-background-clip: text; background-clip: text; background-size: 300% 100%;
+  background-image: linear-gradient(105deg, var(--low) 0%, var(--accent) 30%, var(--top) 48%, var(--accent) 62%, var(--low) 100%); }
+.plain .name i { background-image: linear-gradient(105deg, #f3eee4 0%, #fffdf8 32%, #ffffff 48%, #fffdf8 64%, #f3eee4 100%); }
+.dark .name i { background-image: linear-gradient(105deg, #17181c 0%, #26272c 32%, #80848e 48%, #26272c 64%, #17181c 100%); }
+.rule { position: absolute; left: 50%; height: 1px; background: linear-gradient(90deg, transparent, var(--big), transparent); }
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute"><filter id="smear" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur id="blur" stdDeviation="0 0" edgeMode="duplicate" /></filter></svg>
 <div id="film" data-composition-id="film" data-start="0">
-  <div id="lens"><div id="cam"><video id="base" class="clip" src="base.mp4" muted playsinline data-start="0" data-track-index="0"></video></div></div>
-  <div id="light"></div>
+  <div id="cam"><video id="base" class="clip" src="base.mp4" muted playsinline data-start="0" data-track-index="0"></video></div>
+  <div id="shade" class="full"></div>
+  <div id="under" class="full"></div>
+  <div id="leak" class="full"><i id="l1"></i><i id="l2"></i></div>
 </div>
 <script>
 const FILM = /*FILM*/ null;
-const { width: W, height: H, total, words, cuts, plates } = FILM;
-const $ = (id) => document.getElementById(id);
-const film = $("film");
+const { width: W, height: H, total, look } = FILM;
+const U = Math.min(W, H) / 480; // 尺寸都按 480 高的画面写，别的清晰度跟着放大
+const $ = (id) => document.getElementById(id), film = $("film");
 film.style.width = W + "px";
 film.style.height = H + "px";
 
 const clamp = (x) => Math.min(1, Math.max(0, x));
-const out = (x) => 1 - Math.pow(1 - clamp(x), 4); // 开头快、收得慢
-const back = (x) => { x = clamp(x) - 1; return 1 + 2.2 * x * x * x + 1.2 * x * x; }; // 稍微冲过头再回来
+const out = (x, p = 3) => 1 - Math.pow(1 - clamp(x), p); // 开头快、收得慢
+const smooth = (x) => ((x = clamp(x)), x * x * (3 - 2 * x));
+const make = (cls, into = film, tag = "div") => into.appendChild(Object.assign(document.createElement(tag), { className: cls }));
+const mix = (a, b, k) => "#" + [1, 3, 5].map((n) => Math.round(parseInt(a.slice(n, n + 2), 16) * (1 - k) + parseInt(b.slice(n, n + 2), 16) * k).toString(16).padStart(2, "0")).join("");
 
-for (const src of plates) film.append(Object.assign(new Image(), { className: "plate", src }));
+film.style.setProperty("--accent", look.accent);
+film.style.setProperty("--low", mix(look.accent, "#6b4a1c", 0.3));
+film.style.setProperty("--top", mix(look.accent, "#ffffff", 0.75));
+film.style.setProperty("--deep", look.deep.replaceAll(",", " "));
 
-/* ---- 字 ---- */
-const shown = words.map((w) => {
-  const box = document.createElement("div");
-  box.className = "word " + w.kind;
-  Object.assign(box.style, { left: w.x + "px", top: w.top + "px", fontSize: w.size + "px" });
-  const letters = [];
-  w.lines.forEach((line, n) => {
-    if (n) box.append(document.createElement("br"));
-    // 英文和数字按整个词出现，中文一个字一个字出现
-    for (const part of line.match(/[\x21-\x7e]+|\s+|[^\x21-\x7e\s]/g) ?? []) letters.push(box.appendChild(Object.assign(document.createElement("i"), { textContent: part })));
+/* ---- 摆好每一组字 ---- */
+film.style.setProperty("--shade", FILM.words.some((w) => w.kind === "line" && w.dark) ? "255 255 255" : look.deep.replaceAll(",", " "));
+const melt = (way, edge) => { // 边上慢慢化开，看不出边在哪
+  const steps = Array.from({ length: 9 }, (_, n) => [`rgb(0 0 0 / ${smooth(n / 8).toFixed(3)})`, `${((n / 8) * edge).toFixed(1)}px`]);
+  return `linear-gradient(${way}, ${steps.map(([c, at]) => `${c} ${at}`).join(", ")}, ${steps.reverse().map(([c, at]) => `${c} calc(100% - ${at})`).join(", ")})`;
+};
+const shown = FILM.words.map((w) => {
+  let cloud = null;
+  if (w.kind === "line") {
+    const [x0, y0, , y1] = w.box, size = w.rows[0].size, tall = y1 - y0 + size * 2.6;
+    Object.assign((cloud = make("cloud")).style, { left: x0 - size * 2.5 + "px", top: y0 - size * 1.3 + "px", height: tall + "px", backdropFilter: `blur(${size * 0.5}px)`, maskImage: [melt("to right", size * 2.5), melt("to bottom", tall * 0.46)].join(", ") });
+  }
+  const box = make(`words ${w.kind}s${w.dark ? " dark" : w.plain ? " plain" : ""}${w.tall ? " tall" : ""}`), [x0, y0, x1, y1] = w.box;
+  Object.assign(box.style, { left: x0 + "px", top: y0 + "px", width: x1 - x0 + "px", height: y1 - y0 + "px", textAlign: w.align });
+  let y = 0, x = 0;
+  const units = [];
+  w.rows.forEach((r, n) => {
+    const row = make("row " + r.role, box);
+    Object.assign(row.style, { fontSize: r.size + "px", lineHeight: r.size * r.lead + "px", letterSpacing: r.space + "em" });
+    if (w.tall) Object.assign(row.style, { [w.align === "right" ? "right" : "left"]: x + "px", width: r.size * 1.2 + "px", letterSpacing: 0, lineHeight: r.size * 1.24 + "px" });
+    else row.style[w.align === "right" ? "marginRight" : w.align === "center" ? "textIndent" : "marginLeft"] = w.align === "left" ? 0 : (w.align === "right" ? -r.space : r.space) + "em"; // 最后一个字后面多出来的空，补回来
+    for (const [text, at] of r.units) units.push({ role: r.role, size: r.size, at, x: Object.assign(make("", row, "i"), { textContent: text }) });
+    if (r.after && n < w.rows.length - 1) {
+      const rule = make("rule", box);
+      Object.assign(rule.style, { top: y + r.size * r.lead + r.after / 2 + "px", width: Math.min(230 * U, (x1 - x0) * 0.8) + "px" });
+      units.push({ role: "rule", at: w.rows[n + 1].units[0][1], x: rule });
+      row.style.marginBottom = r.after + "px";
+    }
+    y += r.size * r.lead + r.after;
+    x += r.size * r.lead;
   });
-  const rule = w.ruled ? box.appendChild(document.createElement("hr")) : null;
-  film.append(box);
-  return { ...w, box, letters, rule };
+  if (w.tall) {
+    const stem = make("stem", box);
+    Object.assign(stem.style, { fontSize: w.rows[0].size + "px", [w.align === "right" ? "right" : "left"]: x + 6 * U + "px" });
+    units.push({ role: "stem", at: w.from + 0.2, x: stem });
+  }
+  return { ...w, box, cloud, units, name: w.rows[0].units[0][1] };
 });
-
-function drawWord(w, t) {
-  const at = t - w.from, left = w.to - t;
-  if (at < 0 || left <= 0) return void (w.box.style.opacity = 0);
-  const last = total - w.to < 0.3; // 一直留到片尾的字，不用退场
-  const gone = last ? 0 : 1 - clamp(left / 0.22);
-  w.box.style.opacity = 1 - gone * gone;
-  w.box.style.transform = `translateX(-50%) translateY(${-gone * gone * w.size * 0.25}px)`;
-  if (w.kind === "line") return void (w.box.style.opacity = Math.min(clamp(at / 0.12), 1 - gone));
-  if (w.kind === "price") return void (w.box.style.transform = `translateX(-50%) scale(${0.6 + 0.4 * back(at / 0.45)})`, w.box.style.opacity = Math.min(clamp(at / 0.15), 1 - gone));
-  const slow = w.kind === "hero" ? 0.7 : 0.5, gap = Math.min(w.kind === "hero" ? 0.08 : 0.045, 0.4 / w.letters.length);
-  w.letters.forEach((x, n) => {
-    const p = out((at - n * gap) / slow);
-    x.style.opacity = p;
-    x.style.transform = `translateY(${(1 - p) * w.size * 0.7}px)`;
-    x.style.filter = p < 0.99 ? `blur(${(1 - p) * w.size * 0.16}px)` : "none";
-  });
-  if (w.rule) w.rule.style.transform = `scaleX(${out((at - 0.25) / 0.6)})`;
+const low = shown.filter((w) => (w.kind === "end" || (w.kind === "line" && W > H)) && w.box.offsetTop + w.box.offsetHeight > H * 0.8);
+if (low.length) {
+  /* 横屏的字靠着画面底边：从底边升上来一层影子，一层一层慢慢变淡。竖屏的字在画面中间，只靠自己那一小片影子 */
+  const from = 100 - (low[0].box.offsetTop / H) * 100, steps = Array.from({ length: 13 }, (_, n) => n / 12);
+  $("under").style.background = "linear-gradient(to top, " + steps.map((x) => `rgb(${low[0].dark ? "255 255 255" : "var(--deep)"} / ${(0.72 * (1 - smooth(x))).toFixed(3)}) ${(from * 2.5 * x).toFixed(2)}%`).join(", ") + ")";
 }
+$("shade").style.background = `radial-gradient(120% 110% at 50% 46%, transparent 58%, rgb(var(--deep) / ${look.shade}))`;
 
-/* ---- 转场：切口前后各几帧，画面带着动势模糊过去。不叠两段画面，所以不会有重影，也不改时长 ---- */
-const BEFORE = 0.17, AFTER = 0.32;
-function drawCut(t) {
-  const c = cuts.find((c) => t >= c.at - BEFORE - 1e-4 && t < c.at + AFTER);
-  let x = 0, scale = 1, bx = 0, by = 0, light = 0;
-  if (c) {
-    const after = t >= c.at - 1e-4;
-    const e = Math.pow(after ? 1 - clamp((t - c.at) / AFTER) : clamp((t - c.at + BEFORE) / BEFORE), after ? 3 : 2);
-    if (c.kind === "whip") {
-      x = (after ? -1 : 1) * c.way * e * W * 0.1;
-      scale = 1 + e * 0.3;
-      bx = e * W * 0.035;
-    } else if (c.kind === "light") {
-      scale = 1 + e * 0.06;
-      bx = by = e * W * 0.006;
-      light = e * 0.65;
-    } else {
-      scale = 1 + e * (after ? 0.1 : 0.18);
-      bx = by = e * W * 0.011;
+/* ---- 每种字怎么出来：多慢、从下面多远浮上来、开始有多糊 ---- */
+const WAYS = { line: [0.24, 0, 0.18], main: [0.6, 0.28, 0.2], note: [0.6, 0.3, 0.22], name: [0.75, 0, 0.22], tail: [1.2, 0, 0], price: [0.6, 0.25, 0.2] };
+const LEAVE = { line: 0.16, title: 0.26, end: 0.3 };
+
+function drawWords(w, t) {
+  const stays = w.kind === "end" || total - w.to < 0.3; // 一直留到片尾的字，不用退场
+  if (t < w.from - 0.15 || (t >= w.to && !stays)) return void (w.box.style.opacity = 0);
+  w.box.style.opacity = stays ? 1 : 1 - smooth((t - w.to + LEAVE[w.kind]) / LEAVE[w.kind]);
+  for (const u of w.units) {
+    if (u.role === "rule") u.x.style.transform = `translateX(-50%) scaleX(${out((t - u.at + 0.15) / 1)})`;
+    else if (u.role === "stem") u.x.style.transform = `scaleY(${out((t - u.at) / 1.1)})`;
+    else {
+      const [slow, rise, blur] = WAYS[u.role], p = out((t - u.at + (w.kind === "line" ? 0.06 : 0)) / slow);
+      u.x.style.opacity = p;
+      u.x.style.transform = rise ? `translateY(${(1 - p) * rise * u.size}px)` : "none";
+      u.x.style.filter = blur && p < 0.985 ? `blur(${(1 - p) * blur * u.size}px)` : "none";
+      if (u.role === "name") u.x.style.backgroundPosition = `${100 - 100 * smooth((t - w.name - 0.1 - (u.at - w.name) * 0.35) / 1.9)}% 0`;
+      if (u.role === "tail") u.x.style.marginRight = `${(1 - p) * 0.26}em`; // 小字从松到紧地收拢
     }
   }
-  $("cam").style.transform = c ? `translateX(${x}px) scale(${scale})` : "none";
-  $("blur").setAttribute("stdDeviation", `${bx} ${by}`);
-  $("lens").style.filter = bx > 0.2 ? "url(#smear)" : "none";
-  $("light").style.opacity = light;
 }
 
+/* ---- 转场：全片只有一处，一道光从画面上扫过去，光最亮的那一刻换镜头 ---- */
+const glow = (a, b, k) => `radial-gradient(closest-side, ${a}, ${b}${k} 40%, transparent)`;
+Object.assign($("l1").style, { width: W * 0.89 + "px", height: W * 0.89 + "px", top: H / 2 - W * 0.48 + "px", background: glow(look.glow[0], look.glow[1], "80") });
+Object.assign($("l2").style, { width: W * 0.61 + "px", height: Math.max(H * 1.6, W) + "px", top: H / 2 - Math.max(H * 1.6, W) * 0.55 + "px", background: glow(mix(look.glow[0], "#ffffff", 0.5), look.glow[1], "59") });
+function drawLeak(t) {
+  const d = FILM.leak === null ? -9 : t - FILM.leak, up = d < 0 ? Math.pow(clamp(1 + d / 0.42), 2.2) : Math.pow(1 - clamp(d / 0.8), 1.8), x = (d + 0.42) / 1.22;
+  $("leak").style.opacity = up * 0.82;
+  $("l1").style.left = (-0.49 + x * 0.89) * W + "px";
+  $("l2").style.left = (-0.23 + x) * W + "px";
+  $("cam").style.filter = up > 0.02 ? `brightness(${1 + up * 0.12}) saturate(${1 + up * 0.08})` : "none";
+}
+
+for (const src of FILM.plates) film.append(Object.assign(new Image(), { className: "full", src }));
+const curtain = make("full");
+curtain.style.background = look.bright ? "#fff" : "#000";
+
 function draw(t) {
-  drawCut(t);
-  for (const w of shown) drawWord(w, t);
+  const on = (w) => smooth((t - w.from + 0.14) / 0.24) * (w.kind === "end" ? 1 : smooth((w.to + 0.3 - t) / 0.4)); // 有字才压暗，没字就让开
+  $("under").style.opacity = Math.max(0, ...low.map(on));
+  for (const w of shown) {
+    if (!w.cloud) continue;
+    const k = Math.max(0, (t - w.from + 0.2) / FILM.gap), n = Math.min(w.veil.length - 1, Math.floor(k)), next = Math.min(w.veil.length - 1, n + 1);
+    w.cloud.style.opacity = on(w) * (w.veil[n] + (w.veil[next] - w.veil[n]) * (k - Math.floor(k)));
+    w.cloud.style.width = w.rows[0].size * 5 + Math.max(...w.units.map((u) => (u.x.offsetLeft + u.x.offsetWidth) * smooth((t - u.at + 0.3) / 0.3))) + "px"; // 字说到哪，影子就跟到哪
+  }
+  for (const w of shown) drawWords(w, t);
+  drawLeak(t);
+  curtain.style.opacity = FILM.fade ? smooth((t - total + FILM.fade) / (FILM.fade - 0.05)) : 0;
 }
 window.addEventListener("hf-seek", (e) => draw(Number(e.detail?.time) || 0));
 draw(0);

@@ -99,6 +99,9 @@ uv run python -m app.cli check
 | 不要配乐 | `edit.bgm` 改成 `null`。默认 `auto`，按片子现做一首 |
 | 用自己的音乐、加 Logo | 文件放进 `data/brand/`，再把位置写到 `edit.bgm`、`edit.logo` |
 | 配乐响一点、轻一点 | `edit.bgm_loud`；有人说话的片子是 `edit.bgm_loud_talk`。数字越小越轻 |
+| 不要音效 | `edit.fx` 下面，哪种不要就删哪一行 |
+| 不跟着音乐切镜头 | `edit.rhythm` 改成 `false`，就照分镜的秒数剪 |
+| 换字体 | 现在只有思源黑体。要多一种，看 `fonts` 那一行后面写的 |
 | 画错了只提醒，不自动重画 | `auto_redraw` 改成 `false` |
 | 不要动态字幕和转场 | `edit.motion` 改成 `false` |
 | 默认逐步确认 | `review` 改成 `true`。在哪几步停，改 `gates` |

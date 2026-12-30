@@ -58,6 +58,11 @@ def probe(path: Path) -> Info:
     return Info(w, h, int(a) / int(b), seconds, any(s["codec_type"] == "audio" for s in data["streams"]))
 
 
+def probe_sound(path: Path) -> bool:
+    """有没有声音。只有声音、没有画面的文件也能看。"""
+    return bool(_call("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "csv=p=0", path]).strip())
+
+
 def loudness(path: Path) -> float | None:
     """整段声音有多响，单位 LUFS。没有声音就是 None。"""
     text = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", "ebur128=framelog=quiet", "-f", "null", "-"], capture_output=True, text=True).stderr
@@ -100,12 +105,17 @@ def frame(src: Path, at_s: float, out: Path) -> Path:
     return out
 
 
+def matrix_of(src: Path) -> str:
+    """画面用的哪一套颜色换算。解码和编码都交给 FFmpeg，照原片的标记来；OpenCV 不认这个标记，读出来会偏色。"""
+    marked = _call("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_space", "-of", "csv=p=0", src]).decode()
+    return "bt709" if "bt709" in marked else "bt601"
+
+
 def press(src: Path, out: Path, how: np.ndarray, knee: float) -> Path:
     """逐帧压高光：比 knee 亮的部分，超出多少乘以 how。别的颜色和声音不动。"""
     info, side = probe(src), out.with_suffix(".part.mp4")
-    # 解码和编码都交给 FFmpeg，照原片的颜色标记来；OpenCV 不认这个标记，读出来会偏色
-    marked = "bt709" in _call("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_space", "-of", "csv=p=0", src]).decode()
-    matrix, tags = ("bt709", ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]) if marked else ("bt601", [])
+    matrix = matrix_of(src)
+    tags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"] if matrix == "bt709" else []
     quiet, raw = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y"], ["-f", "rawvideo", "-pix_fmt", "rgb24"]
     back = subprocess.Popen([*quiet, "-i", str(src), "-map", "0:v:0", "-vf", f"scale=in_color_matrix={matrix}:flags={EXACT}", "-fps_mode", "passthrough", *raw, "-"], stdout=subprocess.PIPE)
     fwd = subprocess.Popen([*quiet[:4], "-y", *raw, "-s", f"{info.width}x{info.height}", "-r", str(info.fps), "-i", "-",

@@ -47,6 +47,7 @@ class Brief(BaseModel):
     voice: str = ""                             # 新增：用哪种声音念，名字见 config/app.yaml 的 voices。空着用第一种
     resolution: str | None = None               # 新增：拍多清晰，成片也是这么大。能选的见 config/app.yaml 的 video.resolutions，空着用默认的
     review: bool | None = None                  # 新增：true 逐步确认，false 一键完成。空着用默认的
+    font: str | None = None                     # 新增：画面上的字用哪种字体，名字见 config/app.yaml 的 fonts。空着用默认的
 
     @property
     def free(self) -> bool:
@@ -74,6 +75,24 @@ class MusicIdea(BaseModel):
     tags: str                                   # 英文，逗号隔开
     bpm: int = Field(ge=60, le=160)
     key: str = Field(pattern=r"^[A-G][#b]? (major|minor)$")
+
+
+class TitleIdea(BaseModel):
+    """一处花字怎么排。"""
+    shot: int
+    big: str                                    # 大字
+    small: str = ""                             # 小字
+    side: Literal["left", "center", "right"] = "center"            # 这个镜头左边、中间还是右边最空
+    level: Literal["top", "middle", "bottom"] = "top"              # 上边、中间还是下边最空
+
+
+class EditIdea(BaseModel):
+    """新增。剪辑的主意。拿不定的就空着，程序有默认的做法。"""
+    pace: list[Literal["short", "normal", "long"]] = []            # 每个镜头停多久
+    reveal: int = 0                             # 哪个镜头是一口气冲到位的，0 是没有
+    turn: int = 0                               # 光晕转场放在哪个镜头前面，0 是没有
+    upright: bool = False                       # 花字竖着排
+    titles: list[TitleIdea] = []
 
 
 class Shot(BaseModel):

@@ -51,6 +51,8 @@ class Options(BaseModel):
     review: bool                                # 默认要不要逐步确认
     seconds: Seconds
     voices: list[str]                           # 念旁白的声音，第一个是默认的
+    fonts: list[str]                            # 画面上的字能用哪几种字体。只有一种的，网页上不用显示
+    font: str                                   # 默认的字体
     script_chars: int                           # 脚本最多几个字
     script_types: list[str]
     script_mb: int
@@ -226,7 +228,7 @@ def asset(a: dict) -> Asset:
 def options() -> Options:
     app = settings.load().app
     make, most = app["create"], app["limits"]
-    return Options(ratios=["16:9", "9:16"], ratio=make["ratio"], resolutions=app["video"]["resolutions"], resolution=app["video"]["resolution"], review=app["review"], seconds=Seconds(min=most["min_s"], max=most["max_s"], default=make["duration_s"]), voices=list(app["voices"]),
+    return Options(ratios=["16:9", "9:16"], ratio=make["ratio"], resolutions=app["video"]["resolutions"], resolution=app["video"]["resolution"], review=app["review"], seconds=Seconds(min=most["min_s"], max=most["max_s"], default=make["duration_s"]), voices=list(app["voices"]), fonts=list(app["fonts"]), font=app["edit"]["font"],
                    script_chars=projects.script_limit(app), script_types=sorted(documents.TYPES), script_mb=documents.MOST_BYTES // 1024 // 1024, image_types=sorted(storage.IMAGES), image_mb=most["image_mb"],
                    most_images=most["images"], video_types=sorted(storage.VIDEOS), video_mb=most["video_mb"], source_seconds=app["swap"]["max_source_s"])
 

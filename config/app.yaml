@@ -33,22 +33,36 @@ gates: {looks: true, sheet: true, frames: true, proof: true, clips: true}    # �
 retry: {network: 2}             # 断网、对方忙时自动再试几次
 pick: [image, video, writer]    # 网页上让用户自己挑哪几样模型：image 画图，video 拍视频，writer 写分镜，vision 看图认产品。去掉哪个，网页上就不显示，用默认的
 auto_redraw: true               # 开拍前检查每张画面，产品走样、道具或手画错了、光线或人跟别的格对不上，就自动重画一次。false 只提醒，不重画。视频拍出来不好不会自动重拍，免得悄悄花钱
-usual_s: {product_card: 30, brief: 20, storyboard: 130, looks: 260, sheet: 120, keyframes: 320, clips: 280, ingest: 10, cut: 5, analyze: 70, plan: 2, proof: 190, swap_clips: 330, conform: 20, assemble: 20}   # 每一步平时要几秒，只给用户看进度用
+usual_s: {product_card: 30, brief: 20, storyboard: 130, looks: 260, sheet: 120, keyframes: 320, clips: 280, ingest: 10, cut: 5, analyze: 70, plan: 2, proof: 190, swap_clips: 330, conform: 20, assemble: 110}   # 每一步平时要几秒，只给用户看进度用
+fonts:                          # 画面上的字能用哪几种字体：名字，和它在 editor/node_modules 里的哪个文件夹。要多一种，就在 editor/package.json 里加上那个包，这里再写一行
+  思源黑体: "@fontsource-variable/noto-sans-sc"
 edit:
   head_s: 0.5                   # 每段开头去掉多少
   tail_s: 0.8                   # 每段结尾去掉多少
-  slip_s: 0.3                   # 挑剪点时，每段最多前后挪多少，让切口两边的运动接得上
+  rhythm: true                  # 照着配乐的拍子重新排：每个镜头多长、走多快、话放在哪。false 就照分镜的秒数一格一格剪
   color_match: true             # 每段对着自己的分镜图校色，段和段之间颜色才齐
   tame_light: true              # 镜头里忽然闪白的，照分镜图把高光压回去
   sound_overlap_s: 0.25         # 硬切时声音比画面早进、晚走多少，听起来不断
   blend_s: 0.4                  # 接着上一段拍、或长镜头拆开时，重叠处淡化多久
   fps: 24                       # create 用；swap 跟原片一样
+  grain: 3                      # 很轻的胶片颗粒，变过速的画面看着才跟原来的一样。0 是不加
   clip_sfx_volume: 0.45         # 有配乐时，片段自己的声音留多少
+  voice_loud: -15.5             # 说话声调到多响，几段素材就一样响了
   loudest: -14                  # 声音最响到多少 LUFS，抖音、YouTube 差不多都按这个来，更响的会被平台压下去
-  motion: true                  # 动态字幕和转场。false 就用不会动的普通字幕，硬切
+  motion: true                  # 动态字幕和转场。false 就用不会动的普通字幕
+  font: 思源黑体                 # 用户没选时用哪种字体，名字见上面的 fonts。data/brand/ 里放了自己的字体，就用自己的
+  fade_s: 0.45                  # 片尾用几秒暗下去。0 就是直接停
   bgm: auto                     # auto 按片子现做一首；null 不要配乐；也可以写自己的文件，例如 data/brand/music.mp3
-  bgm_loud: -18                 # 配乐多响，单位 LUFS，数字越小越轻
-  bgm_loud_talk: -29            # 有人说话时，配乐要轻得多
+  bgm_loud: -18                 # 配乐多响，单位分贝，数字越小越轻
+  bgm_loud_talk: -21            # 片子里有人说话的，配乐多响
+  duck: 7.5                     # 说话的那几秒，配乐再压低多少，说完自己抬回来
+  fx:                           # 很轻的音效。loud 是最响那一下多少分贝，数字越小越轻。删掉哪一行，哪种就不加
+    lift: {air: [0.9, 0.9, 300, 1500], loud: -33}       # 光晕转场。air 是一阵风：几秒变响、几秒变轻、从多低的音到多高的音
+    rush: {air: [0.7, 0.45, 220, 2400], loud: -27}      # 镜头一口气冲过去
+    land: {thump: [52, 0.2], loud: -22}                 # 冲到位。thump 是闷闷的一声：多低的音、几秒消掉
+    pass: {air: [0.16, 0.2, 500, 2600], loud: -32}      # 两个很短的镜头之间
+    close: {thump: [44, 0.4], loud: -25}                # 落到片尾定版
+    shine: {file: sparkle, loud: -36, peak_s: 0.09}     # 产品名出来。file 是剪辑工具自带的声音，peak_s 是它最响的第几秒
   logo: null                    # INFO-13，放在左上角。最好是透明底的 PNG，例如 data/brand/logo.png
   voice: false                  # 另外配一条声音，还没做。片子里的说话声是视频模型自己念的，用不着开它
   ai_label: true                # compliance 打开后才生效

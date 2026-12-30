@@ -449,6 +449,8 @@ export interface components {
             resolution?: string | null;
             /** Review */
             review?: boolean | null;
+            /** Font */
+            font?: string | null;
         };
         /**
          * BriefChange
@@ -495,6 +497,8 @@ export interface components {
             resolution?: string | null;
             /** Review */
             review?: boolean | null;
+            /** Font */
+            font?: string | null;
         };
         /** Health */
         Health: {
@@ -574,6 +578,10 @@ export interface components {
             seconds: components["schemas"]["Seconds"];
             /** Voices */
             voices: string[];
+            /** Fonts */
+            fonts: string[];
+            /** Font */
+            font: string;
             /** Script Chars */
             script_chars: number;
             /** Script Types */

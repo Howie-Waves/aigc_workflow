@@ -1,4 +1,4 @@
-"""让段和段接得自然：选两边运动最接近的剪点，把每段的颜色校到同一个标准。"""
+"""让段和段接得自然：把每段的颜色校到同一个标准，找出画面自己跳了、闪了、叠影的地方，量出画面动多快。"""
 from pathlib import Path
 
 import cv2
@@ -9,55 +9,11 @@ LIGHT = np.array([0.299, 0.587, 0.114], np.float32)
 KNEE, TOP = 180.0, 215.0         # 压高光只动比 KNEE 亮的；比 TOP 亮就算发白
 
 
-def motion(frames: np.ndarray) -> np.ndarray:
-    """每一帧画面整体往哪动、动多快，和推近拉远的速度。单位是画面宽度的百分之几。"""
-    gray = [cv2.cvtColor(f, cv2.COLOR_RGB2GRAY) for f in frames]
-    h, w = gray[0].shape
-    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
-    x, y = (x - w / 2) / w, (y - h / 2) / w
-    out = np.zeros((len(gray), 3), np.float32)
-    for i in range(len(gray) - 1):
-        flow = cv2.calcOpticalFlowFarneback(gray[i], gray[i + 1], None, 0.5, 3, 15, 2, 5, 1.1, 0)
-        zoom = (flow[..., 0] * x + flow[..., 1] * y).sum() / (x ** 2 + y ** 2).sum()     # 往外散是推近，往里收是拉远
-        out[i] = (*(flow.reshape(-1, 2).mean(axis=0) / w * 100), zoom / w * 100)
-    out[-1] = out[-2] if len(out) > 1 else 0
-    return out
-
-
-def slip(clips: list[dict], fps: float, reach_s: float) -> list[float]:
-    """每段前后各能挪一点（总长不变），挑出接口两边运动最接近的一组。返回每段挪几秒。
-
-    clips 里每段要有：motion 运动，use_from、use_to 用哪一截，loose 能不能挪，cut 它前面是不是硬切。
-    """
-    reach = round(reach_s * fps)
-    options = []
-    for c in clips:
-        first, last = round(c["use_from"] * fps), round(c["use_to"] * fps)
-        back = min(reach, first) if c["loose"] else 0
-        ahead = min(reach, max(0, len(c["motion"]) - last)) if c["loose"] else 0
-        options.append(list(range(-back, ahead + 1)))
-    cost = [0.02 * abs(d) for d in options[0]]
-    trail = []
-    for i in range(1, len(clips)):
-        a, b = clips[i - 1], clips[i]
-        out_at, in_at = round(a["use_to"] * fps) - 1, round(b["use_from"] * fps)
-        new, back = [], []
-        for d in options[i]:
-            entry = b["motion"][min(in_at + d, len(b["motion"]) - 1)]
-            if b["cut"]:
-                gaps = [cost[k] + float(np.linalg.norm(a["motion"][min(out_at + e, len(a["motion"]) - 1)] - entry)) for k, e in enumerate(options[i - 1])]
-            else:
-                gaps = list(cost)
-            k = int(np.argmin(gaps))
-            new.append(gaps[k] + 0.02 * abs(d))      # 差不多好就少挪，画面才不偏离分镜
-            back.append(k)
-        cost, trail = new, [*trail, back]
-    k = int(np.argmin(cost))
-    picks = [k]
-    for back in reversed(trail):
-        k = back[k]
-        picks.append(k)
-    return [options[i][k] / fps for i, k in enumerate(reversed(picks))]
+def speed(v: np.ndarray) -> np.ndarray:
+    """每一帧到下一帧，画面动了多远，单位是画面宽度的百分之几。"""
+    flow, gray = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST), [cv2.cvtColor(f, cv2.COLOR_RGB2GRAY) for f in v]
+    out = [float(np.percentile(np.hypot(*flow.calc(a, b, None).transpose(2, 0, 1)), 75)) for a, b in zip(gray, gray[1:])]
+    return np.array([*out, *(out[-1:] or [0.0])]) / v.shape[2] * 100
 
 
 def small(path: Path, width: int = 160) -> np.ndarray:

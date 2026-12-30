@@ -70,6 +70,12 @@ def _parts(prompt: str) -> dict:
     return {"parts": [{"seconds": float(x), "goes_on": go, "prompt": f"{'[video continuation] ' if go else ''}{pictures} {re.sub(r'[0-9]{2}:[0-9]{2}[.][0-9]+', '00:00.500', text)}"} for x, go in zip(lengths, on)]}
 
 
+def _edit(prompt: str) -> dict:
+    """剪辑的主意：快慢轮着来，能冲、能放光晕的第一个镜头就用上，花字整句当大字。"""
+    return {"pace": [("short", "normal", "long")[n % 3] for n in range(int(_number(r"正好 (\d+) 个，照镜头", prompt, 9)))], "titles": [{"shot": int(n), "big": t} for n, t in re.findall(r"^- (\d+)，.*花字：([^；\n]+)", prompt, re.M)],
+            **{k: int((re.findall(rf"- {k}：.*?只能写 (\d+)", prompt) or [0])[0]) for k in ("reveal", "turn")}}
+
+
 def _script_shot(row: str) -> dict:
     """一行一个镜头。引号里的是要念的话，方括号里的是花字。"""
     line, caption, seconds = re.search(r"“(.+?)”", row), re.search(r"【(.+?)】", row), re.search(r"([\d.]+) ?秒", row)
@@ -89,6 +95,7 @@ SAMPLES = {
     "Suggestions": lambda p, n: {"audience": ["换季皮肤干的上班族", "刚开始护肤的学生", "常出差、要带小瓶的人"], "hook": ["水滴落下砸开水面", "手从画外按下泵头", "水雾散开，瓶子露出来"]},
     "RepairCheck": lambda p, n: {"left": [], "worse": []},
     "LineupCheck": lambda p, n: {"odd": []},
+    "EditIdea": lambda p, n: _edit(p),
     "MusicIdea": lambda p, n: {"tags": "instrumental, dry run", "bpm": 120, "key": "C major"},
     "ProductCheck": lambda p, n: {"same": True, "diffs": []},
     "Script": lambda p, n: {"shots": [_script_shot(x) for x in p.split("脚本：\n", 1)[1].split("\n\nJSON 的格式")[0].splitlines() if x.strip()], "notes": "", "fast_cuts": False},
@@ -183,9 +190,13 @@ class FakeVideo:
         else:
             size = (864, 480) if req.ratio == "16:9" else (480, 864)
             frames = self._made(req, size, count)
-        tone = 220 + sum(job_id.encode()) % 440
+        tone, said = 220 + sum(job_id.encode()) % 440, re.findall(r"<d>(?:\[\w+\])? *(.+?)</d>", req.prompt)
+        slot, hum = count / fps / max(1, len(said)), f"0.004*sin(2*PI*{tone}*t)"         # 每句台词响一串短音，长短跟字数一样，好看字幕和剪辑跟不跟得上
+        for n, line in enumerate(said):
+            begin = (n + 0.1) * slot
+            hum += f"+0.3*between(t,{begin:.2f},{begin + min(0.75 * slot, 0.2 * len(line)):.2f})*abs(sin(PI*4*(t-{begin:.2f})))*sin(2*PI*{tone}*t)"
         p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}", "-r", str(fps), "-i", "-",
-                              "-f", "lavfi", "-t", f"{count / fps}", "-i", f"sine=f={tone}:r=48000,volume=0.3", *ffmpeg.DRAFT, *ffmpeg.SOUND, str(part)], stdin=subprocess.PIPE)
+                              "-f", "lavfi", "-t", f"{count / fps}", "-i", f"aevalsrc='{hum}':s=48000", *ffmpeg.DRAFT, *ffmpeg.SOUND, str(part)], stdin=subprocess.PIPE)
         for img in frames:
             p.stdin.write(np.asarray(img, dtype=np.uint8).tobytes())
         p.stdin.close()
