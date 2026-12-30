@@ -1,5 +1,5 @@
 create:
-  ratio: "16:9"                 # 按 Hongyu 的提示词。选了抖音、小红书、TikTok、Instagram 就变成 9:16
+  ratio: "16:9"                 # 选了抖音、小红书、TikTok、Instagram 就变成 9:16
   duration_s: 15
   shot_count: 9                 # 15 秒配 9 个镜头。时长改了，镜头数按这个疏密跟着变
   style: 高端的创意产品展示
@@ -63,7 +63,7 @@ edit:
     pass: {air: [0.16, 0.2, 500, 2600], loud: -32}      # 两个很短的镜头之间
     close: {thump: [44, 0.4], loud: -25}                # 落到片尾定版
     shine: {file: sparkle, loud: -36, peak_s: 0.09}     # 产品名出来。file 是剪辑工具自带的声音，peak_s 是它最响的第几秒
-  logo: null                    # INFO-13，放在左上角。最好是透明底的 PNG，例如 data/brand/logo.png
+  logo: null                    # 放在左上角。最好是透明底的 PNG，例如 data/brand/logo.png
   voice: false                  # 另外配一条声音，还没做。片子里的说话声是视频模型自己念的，用不着开它
   ai_label: true                # compliance 打开后才生效
 compliance:
@@ -73,6 +73,6 @@ voices:                         # 念旁白的声音。左边给用户选，右�
   活力女声: a bright, upbeat young female voice, slightly high pitch, crisp diction, brisk pace
   沉稳男声: a calm, deep middle-aged male voice, low pitch, clear diction, measured pace
   阳光男声: a friendly, energetic young male voice, medium pitch, clear diction, lively pace
-markets: []                     # INFO-11，卖到哪些国家。空着就不拦，只提醒
+markets: []                     # 卖到哪些国家，写两位国家代码。空着就不拦，只提醒
 licenses:                       # 模型清单里写了 license 的，按这里检查。EU 表示欧盟全部成员国
   minimax-h3-community: {blocked_markets: [US, GB, KR, EU], show_in_ui: MiniMax H3}

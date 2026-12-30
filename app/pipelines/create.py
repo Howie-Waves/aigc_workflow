@@ -45,7 +45,7 @@ def check_config(app: dict) -> None:
         raise MissingInfo("配音还没做，只留了位置。先把 config/app.yaml 的 edit.voice 改回 false")
     for key, name in (("bgm", "背景音乐"), ("logo", "Logo")):
         if (path := app["edit"][key]) and (key, path) != ("bgm", "auto") and not (settings.ROOT / path).is_file():
-            raise MissingInfo(f"找不到{name} {path}。放进 data/brand/，再在 config/app.yaml 的 edit.{key} 里写上路径（INFO-13）")
+            raise MissingInfo(f"找不到{name} {path}。放进 data/brand/，再在 config/app.yaml 的 edit.{key} 里写上路径")
 
 
 def start(r: Run) -> None:
@@ -380,7 +380,7 @@ def usable_caps(r: Run, name: str) -> tuple[VideoCaps, list[str]]:
     """续拍要把上一段视频传上去。没有对象存储就用不了，免得生成到一半才发现。"""
     caps = r.caps(name)
     if VideoMode.extend in caps.modes and caps.video_input_needs_public_url and not all(r.cfg.env.get(k) for k in STORAGE):
-        return caps.model_copy(update={"modes": caps.modes - {VideoMode.extend}}), ["没有对象存储（INFO-05），片子要分段时不能接着上一段拍，只能硬切过去"]
+        return caps.model_copy(update={"modes": caps.modes - {VideoMode.extend}}), ["没有对象存储，片子要分段时不能接着上一段拍，只能硬切过去"]
     return caps, []
 
 

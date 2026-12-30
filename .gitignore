@@ -11,6 +11,7 @@ editor/node_modules/
 web/dist/
 __pycache__/
 *.pyc
+*.tsbuildinfo
 .DS_Store
 .ruff_cache/
 
@@ -19,5 +20,7 @@ __pycache__/
 
 # 只留在自己电脑上的资料
 HANDOFF.md
+DECISIONS.md
+comfyUI_template/
 Codex镜像功能指引.md
 zealman-api接口说明.html

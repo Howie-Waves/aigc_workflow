@@ -81,7 +81,7 @@ def sha(path: Path) -> str:
 def publish(path: Path, env: dict[str, str]) -> str:
     """有的模型只收公网链接。传到 S3 兼容的对象存储，给一个链接。"""
     if missing := [k for k in STORAGE if not env.get(k)]:
-        raise MissingInfo(f"这个模型只收公网链接，缺对象存储：{'、'.join(missing)}（INFO-05）")
+        raise MissingInfo(f"这个模型只收公网链接，缺对象存储：{'、'.join(missing)}。怎么填看 配置说明.md 最后一节")
     import boto3                                # 只有这里用，用到再载入
     from boto3.exceptions import Boto3Error
     from botocore.config import Config
@@ -98,7 +98,7 @@ def publish(path: Path, env: dict[str, str]) -> str:
         client.upload_file(str(path), env["S3_BUCKET"], key, ExtraArgs={"ContentType": "video/mp4" if path.suffix == ".mp4" else "image/png"})
     except (Boto3Error, BotoCoreError, ClientError) as e:
         why = re.sub(r"^Failed to upload .*? to \S+: ", "", str(e))      # 开头那截带着本机的文件夹，不给用户看
-        raise ProviderError(f"没能传到对象存储，检查 .env 里 S3_ 开头的几项（INFO-05）：{why[:300]}") from e
+        raise ProviderError(f"没能传到对象存储，检查 .env 里 S3_ 开头的几项：{why[:300]}") from e
     if base := env.get("S3_PUBLIC_BASE"):
         return f"{base.rstrip('/')}/{key}"
     return client.generate_presigned_url("get_object", Params={"Bucket": env["S3_BUCKET"], "Key": key}, ExpiresIn=24 * 3600)

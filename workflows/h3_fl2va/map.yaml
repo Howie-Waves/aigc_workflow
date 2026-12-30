@@ -14,7 +14,7 @@ inputs:
   file_prefix: {class: ZealmanVideoOutput, field: filename_prefix}
 clear:                                    # 提交前先清掉手动跑时留下的素材
   - {class: ZealmanH3PickReferenceMedia, field: "ref_image_*"}
-aspects:                                  # 9:16 抄自原工作流；16:9 是按 ComfyUI 自带的写法填的，第二阶段确认
+aspects:                                  # 9:16 抄自原工作流；16:9 是按 ComfyUI 自带的写法填的
   "16:9": "16:9 (Widescreen)"
   "9:16": "9:16 (Portrait Widescreen)"
 sizes:                                    # 宽、高、megapixels

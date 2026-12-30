@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from app import settings
 from app.media import ffmpeg, speech
 
-# 没给字体时先用系统自带的，只适合自己看。正式用要换成有商用授权的（INFO-13）
+# 没给字体时先用系统自带的，只适合自己看。正式用要换成有商用授权的
 SYSTEM_FONTS = ["/System/Library/Fonts/PingFang.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc", "/System/Library/Fonts/STHeiti Medium.ttc",
                 "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", "C:/Windows/Fonts/msyhbd.ttc"]
 Box = tuple[float, float, float, float]          # 左、上、右、下
