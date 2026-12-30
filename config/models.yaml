@@ -129,7 +129,7 @@ models:
   # 配乐
   ace-comfyui: {title: ACE-Step 1.5, roles: [music], driver: music_comfyui, env: [COMFY_URL], free_first: true, workflow: ace_music}
 
-  # 假模型：不花钱，第二阶段先用它空跑。不放进 prefer，点名才用
+  # 假模型：空跑用的，不花钱。不放进 prefer，点名才用
   fake:
     title: 假模型（空跑）
     hidden: true

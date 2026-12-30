@@ -79,13 +79,12 @@ uv run python -m app.cli check
 | 看到什么 | 怎么办 |
 | --- | --- |
 | 还没有能用的模型 | 配置没填好。运行 `uv run python -m app.cli setup`，照着问的填 |
-| “密钥不对” | 看 [配置说明.md](配置说明.md) 最后的表 |
+| “密钥不对”“这个地址打开的不是 ComfyUI” | 看 [配置说明.md](配置说明.md) 里“查一遍”那一节 |
 | 双击打不开，说无法验证 | 系统设置，隐私与安全性，拉到最下面点“仍要打开” |
 | 双击打不开，说没有权限 | 在终端里敲 `chmod +x `（后面有个空格），把文件拖进去，回车 |
 | “ChatGPT 这台电脑上没装” | 装好 ChatGPT 应用，放进“应用程序”，登录，再试一次 |
 | “ChatGPT 的额度用完了” | 等到它写的时间，再点“接着做”。做好的不会重来 |
 | “连不上……先看服务器开机了没有” | 去 AutoDL 开机。换过机器的话，网址变了，要重新运行 `setup` 填 |
-| “这个地址打开的不是 ComfyUI” | 要填点 WebUI-6006 打开的那个网址，不是 6008 |
 | “显存不够” | 把 `config/app.yaml` 里的 `create.max_take_s` 改成 8 |
 | “连不上后端”“干活的程序没开” | 关掉黑色窗口，重新双击 `启动.command` |
 | “程序自己出错了” | 看 `data/logs/errors.log` 最后一段。要发给别人看，先确认里面没有密钥和网址 |
@@ -94,66 +93,45 @@ uv run python -m app.cli check
 
 ## 4. 调效果
 
-都在 `config/app.yaml` 里，改完马上生效，不用重启。
+都在 `config/app.yaml` 里，每一行后面写着是管什么的。改完马上生效，不用重启。常用的几样：
 
 | 想要 | 改哪一项 |
 | --- | --- |
-| 更顺，少切几刀 | `create.cut_every_s` 调大，例如 5 |
-| 节奏更快 | `create.cut_every_s` 调小，例如 2 |
+| 更顺，少切几刀 | `create.cut_every_s` 调大，例如 5。想要节奏更快，就调小，例如 2 |
 | 默认竖屏 | `create.ratio` 改成 `"9:16"` |
-| 默认更清楚，但更慢 | `video.resolution` 改成 `720p`。以后要加 1080p，写进 `video.resolutions` 就能选 |
-| 不要配乐 | `edit.bgm` 改成 `null`。默认 `auto`，按片子现做一首 |
-| 用自己的音乐、加 Logo | 文件放进 `data/brand/`，再把位置写到 `edit.bgm`、`edit.logo` |
-| 配乐响一点、轻一点 | `edit.bgm_loud`；有人说话的片子是 `edit.bgm_loud_talk`。数字越小越轻 |
-| 画错了只提醒，不自动重画 | `auto_redraw` 改成 `false` |
-| 不要动态字幕和转场 | `edit.motion` 改成 `false` |
+| 默认更清楚，但更慢 | `video.resolution` 改成 `720p` |
 | 默认逐步确认 | `review` 改成 `true`。在哪几步停，改 `gates` |
+| 不要配乐 | `edit.bgm` 改成 `null`。默认 `auto`，按片子现做一首 |
+| 用自己的音乐、Logo、字体 | 文件放进 `data/brand/`。字体放进去就会用上；音乐和 Logo 还要把位置写到 `edit.bgm`、`edit.logo` |
+| 不要动态字幕和转场 | `edit.motion` 改成 `false` |
 
-**换模型：** 网页上直接选。默认用哪个，改 `config/models.yaml` 最上面的 `prefer`，排前面的先用。网页上让选哪几样，改 `config/app.yaml` 的 `pick`。
+**换模型：** 网页上直接选。默认用哪个，改 `config/models.yaml` 最上面的 `prefer`，排前面的先用。
 
-提示词都在 `prompts/` 里，一段一个文件。
+**改提示词：** 都在 `prompts/` 里，一段一个文件。
 
 ## 5. 东西都在哪
 
-片子在 `data/projects/编号/`。编号就是网页地址最后那一串。
-
-| 文件 | 是什么 |
-| --- | --- |
-| `final.mp4` | 成片 |
-| `storyboard.md` | 分镜表 |
-| `looks/` | 定妆照：产品、人物、场景和灯光 |
-| `sheet.png`、`frames/` | 九宫格、每个镜头的画面 |
-| `clips/` | 拍出来的视频。同名的 `.txt` 是当时用的提示词 |
-| `proof/`、`swap/` | 换产品：换好的画面、换好的视频 |
-
-网页上删掉一个项目，只是不显示，文件都还在。
-
-项目文件夹里：
+片子在 `data/projects/编号/final.mp4`，编号就是网页地址最后那一串。同一个文件夹里还有分镜表、定妆照、每个镜头的画面和视频。网页上删掉一个项目，只是不显示，文件都还在。
 
 | 文件夹 | 是什么 |
 | --- | --- |
-| `手动操作指南/` | 自己动手做一遍的说明，带例子和工作流 |
-| `web/` | 网页（前端）。以后要大改，看 [web/README.md](web/README.md) |
 | `app/` | 后端程序 |
-| `editor/` | 动态字幕和转场的样子，都在 `film.html` 里 |
+| `web/` | 网页。要改，先看 [web/README.md](web/README.md) |
 | `config/`、`prompts/` | 设置、提示词 |
+| `editor/` | 动态字幕和转场的样子 |
 | `workflows/` | 显卡电脑用的工作流，拍视频的和做配乐的 |
-| `data/` | 你的文件、片子、日志 |
+| `windows/` | Windows 的安装和启动 |
+| `手动操作指南/` | 不用这个程序，自己动手拍一条的说明，带例子。双击里面的 `打开这个.html` |
+| `data/` | 你的文件、片子、日志。只在自己电脑上，不会传到 GitHub |
 
 ## 6. 不用网页，用命令也行
 
 在终端里先进到项目文件夹，再运行下面这些。
 
-拍一条，直接出成片。想逐步确认就在后面加 `--review`，要更清楚就加 `--resolution 720p`：
+拍一条，直接出成片。想逐步确认就在后面加 `--review`，要更清楚就加 `--resolution 720p`，照自己的脚本拍就加 `--script-file 脚本.docx`：
 
 ```bash
 uv run python -m app.cli create 产品.jpg
-```
-
-照你的脚本拍：
-
-```bash
-uv run python -m app.cli create 产品.jpg --script-file 脚本.docx
 ```
 
 换产品。`--rights` 必须写：`own` 是你自己的视频，`others` 是别人的，只学它的节奏重新拍：
@@ -162,13 +140,11 @@ uv run python -m app.cli create 产品.jpg --script-file 脚本.docx
 uv run python -m app.cli swap 视频.mp4 产品.jpg --rights own
 ```
 
-空跑一遍看流程，不花钱：
+看还有哪些命令：
 
 ```bash
-uv run python -m app.cli create 产品.jpg --fake
+uv run python -m app.cli --help
 ```
-
-其他命令，在后面加 `--help` 就能看到：`status` 看进度，`confirm` 满意接着做，`redo` 重做，`plan` 改换产品的方案，`models` 看哪些模型能用，`setup` 重新填配置，`check` 查配置。
 
 ## 7. 只在自己电脑上用
 
@@ -177,34 +153,6 @@ uv run python -m app.cli create 产品.jpg --fake
 - 密钥和网址只在 `.env` 里，不会传到 GitHub，也不要发给别人。
 - 用别人的视频换产品，先确认你有权用。
 - 视频模型 MiniMax H3 有它自己的使用许可，要拿来做生意，先看清楚它的条款。
+- 换电脑：在新电脑上照第 1 节重新装。旧片子要带走的，先关掉程序，再把整个 `data` 文件夹拷过去。
 
-## 8. 给维护的人看
-
-**连片子和密钥一起搬到另一台 Mac**（只要程序的话，照第 1 节重新装就行）
-
-**旧电脑上：**
-
-1. 关掉 `启动.command` 的黑色窗口。
-2. 打包。桌面上会多出一个 `aigc_workflow.zip`，片子、设置、密钥都在里面：
-
-   ```bash
-   cd ~/Projects/aigc_workflow && zip -qry ~/Desktop/aigc_workflow.zip . -x ".venv/*" "web/node_modules/*" "editor/node_modules/*" "web/dist/*" "data/worker.pid"
-   ```
-
-3. 用隔空投送或 U 盘传过去。里面有密钥，不要走微信、网盘，传完把两边的压缩包都删掉。
-
-**新电脑上：**
-
-1. 装 ChatGPT 应用，放进“应用程序”，登录。
-2. 双击压缩包解开。
-3. 双击里面的 `新电脑先点这个.command`。它会装好需要的工具，再打开网页。中间会要一次开机密码。
-
-以后每次用，双击 `启动.command` 就行。
-
-**两台电脑一起改代码**
-
-片子不会在两台电脑之间同步。代码会，靠这个 GitHub 仓库：Claude 改工作流，规矩在 [CLAUDE.md](CLAUDE.md)；Codex 改网页，规矩在 [AGENTS.md](AGENTS.md)。网页改好了，跟 Claude 说“合一下网页”。
-
-显卡在 AutoDL 上，不用搬。
-
-还缺什么信息，看 [INFO_NEEDED.md](INFO_NEEDED.md)。为什么这样做，看 [DECISIONS.md](DECISIONS.md)。
+一起改代码的，规矩在 [AGENTS.md](AGENTS.md)。

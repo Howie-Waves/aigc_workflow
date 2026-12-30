@@ -1,4 +1,4 @@
-"""所有模块之间传的数据格式。照 HANDOFF 第 4 节抄的，标着“新增”的是为了解决分镜衔接和换产品补的。原来的 ClipPlan 换成了 TakePlan。"""
+"""所有模块之间传的数据格式。注释里标着“新增”的，是最早的设计里没有、后来补的。"""
 from __future__ import annotations
 
 import math
@@ -37,8 +37,8 @@ class Brief(BaseModel):
     shot_count: int = Field(9, ge=1)
     ratio: Ratio = "16:9"
     language: str = "zh"
-    platform: str | None = None                 # INFO-11
-    market: str | None = None                   # INFO-11，两位国家代码
+    platform: str | None = None                 # 发到哪个平台
+    market: str | None = None                   # 卖到哪个国家，两位国家代码
     max_cuts: int | None = None                 # 新增：最多硬切几次，由程序按时长算。空着就不限制（用户说了要快切、照别人的视频重拍）
     script: str | None = None                   # 新增。script：脚本原文
     speak: bool | None = None                   # 新增：旁白和台词要不要念出来。空着就是自带脚本的念，其他的不念
