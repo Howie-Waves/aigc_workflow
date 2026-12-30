@@ -10,7 +10,7 @@ from PIL import Image, ImageOps
 
 from app import db, settings
 from app.media import ffmpeg
-from app.providers.common import ProviderError
+from app.providers.common import ProviderError, on_white
 from app.providers.registry import STORAGE, MissingInfo
 
 IMAGES = {".png", ".jpg", ".jpeg", ".webp"}
@@ -56,11 +56,7 @@ def small(path: Path, width: int) -> Path:
     with tempfile.TemporaryDirectory(dir=out.parent) as side:           # 先在旁边做好再搬过去，免得别人读到一半
         shot = ffmpeg.frame(path, ffmpeg.probe(path).duration_s * 0.9, Path(side) / "frame.png") if kind_of(path.name) == "video" else path
         with Image.open(shot) as img:
-            img = ImageOps.exif_transpose(img)
-            if img.mode in ("RGBA", "LA", "P"):                          # 透明的地方垫白，不然会变黑
-                img = img.convert("RGBA")
-                img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img)
-            img = img.convert("RGB")
+            img = on_white(ImageOps.exif_transpose(img))
             img.thumbnail((width, width * 4), Image.LANCZOS)
             img.save(Path(side) / out.name, quality=86, optimize=True)
         (Path(side) / out.name).replace(out)

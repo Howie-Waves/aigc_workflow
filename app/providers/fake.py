@@ -63,11 +63,19 @@ def _numbers(text: str) -> dict:
 
 def _parts(prompt: str) -> dict:
     """太长的提示词分成几段：每段都抄一遍原文。写着“换镜头”的，第二段从新镜头开始，其余的接着上一段拍。"""
-    rules, text = prompt.split("原文：\n", 1)
-    text, lengths = text.split("\n\nJSON 的格式")[0], re.findall(r"第 \d+ 段大约 ([\d.]+) 秒", rules)
+    rules, lengths = prompt.split("原文：\n", 1)[0], re.findall(r"第 \d+ 段大约 ([\d.]+) 秒", prompt)
+    text = _shorter(prompt, _number(r"每一段最多 (\d+) 个字符", rules, 1e6) - 600)
     pictures, joins = " ".join(sorted(set(re.findall(r"<Picture \d+>", rules)))), "goes_on 是 true" in rules
     on = [joins and n > 0 and not (n == 1 and "换镜头" in text) for n in range(len(lengths))]
-    return {"parts": [{"seconds": float(x), "goes_on": go, "prompt": f"{'[video continuation] ' if go else ''}{pictures} {re.sub(r'[0-9]{2}:[0-9]{2}[.][0-9]+', '00:00.500', text)}"} for x, go in zip(lengths, on)]}
+    return {"parts": [{"seconds": float(x), "goes_on": go, "prompt": f"{'[video continuation] <Video 1> ' if go else ''}{pictures if n else ''} {re.sub(r'[0-9]{2}:[0-9]{2}[.][0-9]+', '00:00.500', text)}"} for n, (x, go) in enumerate(zip(lengths, on))]}
+
+
+def _shorter(prompt: str, most: float) -> str:
+    """原文太长就压短：从最长的一句删起，有编号、时间和台词的不删。"""
+    text = prompt.split("原文：\n", 1)[1].split("\n\nJSON 的格式")[0]
+    while len(text) > most and (spare := [x for x in re.split(r"(?<=[.。])\s|\n", text) if len(x) > 5 and not re.search(r"[<\[@]|\d:\d", x)]):
+        text = text.replace(max(spare, key=len), "", 1)
+    return text
 
 
 def _edit(prompt: str) -> dict:
@@ -102,6 +110,7 @@ SAMPLES = {
     "SourceOverview": lambda p, n: {"old_product": "旧款精华液", "style": "明亮的日光，干净的浅色背景"},
     "RawNumbers": lambda p, n: _numbers(p.split("提示词：\n", 1)[1].split("\nJSON 的格式")[0]),
     "PromptParts": lambda p, n: _parts(p),
+    "ShortPrompt": lambda p, n: {"prompt": _shorter(p, _number(r"压短到 (\d+) 个字符", p, 6000))},
     # 参考视频：每三个镜头里有一个没有产品
     "SourceShotLook": lambda p, n: {"shot_size": "中景", "camera": "固定", "lighting": "柔光", "materials": "玻璃", "transition_out": "硬切", "action": "手正在拿起瓶子", "burned_text": [],
                                     "product_visible": _number(r"第 (\d+) 个镜头", p, 1) % 3 != 0, "product_pose": "在手里，正面", "hand_overlap": True, "real_face": False, "best_frame": 3, "mismatch": ""},

@@ -25,6 +25,12 @@ def named(cfg: dict, said: str) -> str:
     return next((k for k, e in cfg["models"].items() if e.get("title") == said), said)
 
 
+def tiers(entry: dict, env: Mapping[str, str]) -> list[str]:
+    """能拍哪几档清晰度。空的是多大都行。"""
+    site = env.get(entry.get("base_url_env", ""), "").split("://")[-1].split("/")[0].split(":")[0]          # 忘了写 https:// 的也认得出
+    return next((v for k, v in entry.get("resolutions_at", {}).items() if f".{site}".endswith(f".{k}")), entry.get("resolutions", []))
+
+
 def abilities(entry: dict) -> set[str]:
     caps = entry.get("caps", {})
     out = set(caps.get("modes", []))
@@ -63,12 +69,15 @@ def pick(cfg: dict, role: str, env: Mapping[str, str], want: str | None = None, 
     want = named(cfg, want) if want else None
     if want and role not in cfg["models"].get(want, {}).get("roles", []):
         raise ValueError(f"{title(cfg, want) if want in cfg['models'] else want} 不能用来{WORK[role]}")
-    reasons = []
+    reasons, unset = [], True
     for name in [want] if want else cfg["prefer"][role]:
         reason = blocked(cfg["models"][name], env, needs) or refuse(cfg["models"][name])
         if reason is None:
             return name
         reasons.append(f"{title(cfg, name)} {reason}")
+        unset = unset and reason.startswith("缺")
+    if not want and unset and (tip := cfg.get("missing", {}).get(role)):        # 哪家都还没填：告诉他填哪一样就行，不列一长串
+        raise MissingInfo(tip)
     raise MissingInfo(f"{WORK[role]}还没有能用的模型：{'；'.join(reasons)}。怎么配看 配置说明.md")
 
 

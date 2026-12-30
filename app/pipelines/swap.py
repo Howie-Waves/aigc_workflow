@@ -19,7 +19,7 @@ from app.schemas import (Brief, Keyframe, ProductCard, SegmentPlan, SourceAnalys
 
 BY_PROGRAM = {"index", "start_s", "end_s", "plan"}       # 这几项由程序填，不问模型
 SourceShotLook = create_model("SourceShotLook", **{k: (f.annotation, f) for k, f in SourceShot.model_fields.items() if k not in BY_PROGRAM})
-VIDEO = [{"edit", "video_input"}, {"reference", "video_input"}]      # 先找真的会改视频的。没有，就拿原片当参考重新生成
+VIDEO = [{"video_input"}]                                # 能看着原片改的都行，谁排在前面就用谁。有 edit 的真的在原片上改；没有的，把原片当参考视频给它，写明是在改这一段
 
 
 def needs(rights: str) -> dict[str, list[set[str]]]:
@@ -183,7 +183,7 @@ def stills_of(analysis: SourceAnalysis, segments: list[SegmentPlan], most: int) 
 
 def proof(r: Run, card: ProductCard, analysis: SourceAnalysis, segments: list[SegmentPlan], source: Path) -> list[Still]:
     caps = r.caps(r.models["video"])
-    stills = stills_of(analysis, segments, (caps.max_pins or 4) if caps.pins_keyframes else caps.max_ref_images - 1)
+    stills = stills_of(analysis, segments, caps.max_pins if caps.pins_keyframes else min(caps.max_pins, caps.max_ref_images - 1))
     again = {str(s.shot): r.nonce(f"proof:{s.shot}") for s in stills}
     prompt = settings.prompt("swap/proof.md", old_product=analysis.old_product, product_name=f"{card.name}（{card.look}）", real_size=card.real_size or "不清楚，按手和旁边东西的比例来")
     if len(r.images) > 1:
@@ -245,12 +245,13 @@ def swap_clips(r: Run, card: ProductCard, analysis: SourceAnalysis, segments: li
         pinned = caps.pins_keyframes and mode == VideoMode.edit         # 静态图能钉在时间点上的，不用再给产品图
 
         def request() -> VideoRequest:
-            piece = ffmpeg.cut(source, r.path(f"swap/source-{n + 1}.mp4"), seg.clip_from, seg.clip_to)
+            ask = length if mode == VideoMode.edit else limits.fit(length)                     # 只认整秒的，原片又没有多的可带，就停在最后一帧补满
+            piece = ffmpeg.cut(source, r.path(f"swap/source-{n + 1}.mp4"), seg.clip_from, seg.clip_from + ask, pad=ask > length)
             shown = pins if pinned else pins[:caps.max_ref_images - 1]
             # 顺序：产品图、换好的静态图、产品的其他角度。提示词里按这个顺序说
             refs = [] if pinned else [r.images[0], *(p for _, p in shown), *r.images[1:]][:caps.max_ref_images]
-            text = words(item, seg, style, mode, [at for at, _ in shown], len(refs))
-            return VideoRequest(mode=mode, prompt=text, duration_s=length, resolution=r.resolution, ratio="16:9" if analysis.width >= analysis.height else "9:16",
+            text = words(item, seg, style, mode, [at for at, _ in shown], len(refs), caps.max_prompt)
+            return VideoRequest(mode=mode, prompt=text, duration_s=ask, resolution=r.resolution, ratio="16:9" if analysis.width >= analysis.height else "9:16",
                                 source_video=piece if mode == VideoMode.edit else None, ref_videos=[] if mode == VideoMode.edit else [piece],
                                 keyframes=[Keyframe(at_s=at, image=p) for at, p in shown] if pinned else [], ref_images=refs)
 
@@ -258,18 +259,18 @@ def swap_clips(r: Run, card: ProductCard, analysis: SourceAnalysis, segments: li
         redo = [r.nonce("swap_clips"), *(r.nonce(f"swap_clips:{i}") for i in seg.shots)]        # 重做其中一个镜头，就要重做整段
         return Job(item, lambda: [source, seg, pins, name, r.resolution, analysis.old_product, card, redo], request, r.path(f"swap/{item}.mp4"), name, length)
 
-    def words(item: str, seg: SegmentPlan, style: str, mode: VideoMode, times: list[float], given: int) -> str:
-        """有拼法文件的，先让 writer 描述成品再拼；没有的，模板本身就是提示词。given 是一共给了几张参考图。"""
+    def words(item: str, seg: SegmentPlan, style: str, mode: VideoMode, times: list[float], given: int, most: int) -> str:
+        """有拼法文件的，先让 writer 描述成品再拼；没有的，模板本身就是提示词。given 是一共给了几张参考图，most 是最多几个字符。"""
         first = 2 if given else 1               # 第一张静态图排第几
         angles = range(first + len(times), given + 1)
         if not (settings.ROOT / "prompts/swap" / f"{style}.yaml").exists():
             name = script.Layout(f"video/{style}.take.yaml").picture
             more = settings.prompt("swap/angles.md", pictures="、".join(map(name, angles))) if angles else ""
             return settings.prompt(f"swap/{style}.md", old_product=analysis.old_product, product_name=card.name, proofs="、".join(name(first + k) for k in range(len(times))), angles=more)
-        layout, items = script.Layout(f"swap/{style}.yaml"), inside(analysis, seg)
-        written = script.ask_script(lambda p, s, check=None: r.ask("swap_clips", p, s, check=check, item=item), f"swap/{style}.md", layout, items, [], old_product=analysis.old_product,
-                                    product_card=f"{card.name}。{card.look}。不能变的地方：{'；'.join(card.must_keep)}")
-        return layout.compose(written, items, mode, [(first + k, at) for k, at in enumerate(times)], [1, *angles] if given else [])
+        layout, items = script.Layout(f"swap/{style}.yaml", given=mode == VideoMode.reference), inside(analysis, seg)
+        return script.ask_script(lambda p, s, check=None: r.ask("swap_clips", p, s, check=check, item=item), f"swap/{style}.md", layout, items, [],
+                                 final=lambda x: layout.compose(x, items, mode, [(first + k, at) for k, at in enumerate(times)], [1, *angles] if given else []), most=most,
+                                 old_product=analysis.old_product, product_card=f"{card.name}。{card.look}。不能变的地方：{'；'.join(card.must_keep)}")
 
     jobs = [job(n) for n in range(len(segments))]
 

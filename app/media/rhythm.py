@@ -12,6 +12,7 @@ import numpy as np
 
 STEP = 0.5                # 没有配乐时，按半秒一格来排
 SETTLE = (2.2, 4.6)       # 片尾定版停多久，最少、最多
+IDLE, TRIM = 1.0, 2.0     # 说完以后最多等几秒；本来就排得更久的，最多替它省几秒
 RUSH_S, LANDED = 0.6, 0.3       # 冲过去那一下有多长；落地以后走多慢
 SLOW, FAST, TENDER = 0.55, 2.4, 1.45            # 最慢、最快能走多快；有人的最快这么快
 REST, TAIL = {True: 0.42, False: 0.18}, {True: 0.3, False: 0.12}        # 一句话后面、最后一句后面最少空几秒：说完了的，和半句
@@ -50,6 +51,15 @@ class Shape:
     lands: list[float]                          # 每一格画面第几秒到位
     lines: list[float]                          # 每句话第几秒开始
     cost: float = 0.0
+
+
+def _enough(planned: float, most: float) -> float:
+    """空着的画面最多留几秒。本来就拍得特别长的，照原来的安排，不硬压：总长不变，这里省下的，别的镜头就得放慢来补。"""
+    return max(most, planned - TRIM)
+
+
+def _idle(run: Run) -> float:
+    return _enough(run.end - run.lines[-1].at - run.lines[-1].length, IDLE) if run.lines else IDLE
 
 
 def _speed(v: float, run: Run) -> float:
@@ -180,7 +190,7 @@ def shape(run: Run, length: float, beats: list[float], last: bool = False) -> Sh
         first = run.lines[0].at if run.lines and run.lines[0].mark == 0 else marks[0]
         for head in {marks[0], min([max(marks[0], first - 0.35), *marks[1:2]])}:
             idle = head + length - run.lines[-1].at - run.lines[-1].length if run.lines else 0.0
-            cost = 0.5 * max(0.0, first - head - 0.4) ** 2 + (0.0 if last else 1.5 * max(0.0, idle - 1.0) ** 2)
+            cost = 0.5 * max(0.0, first - head - 0.4) ** 2 + (0.0 if last else 1.5 * max(0.0, idle - _idle(run)) ** 2)
             if run.end - head > length - 0.02 and idle > -0.02 and (best is None or cost < best.cost):
                 best = Shape(length, [(0.0, head), (length, head + length)], [min(length, max(0.0, m - head)) for m in marks], [x.at - head for x in run.lines], cost)
         return best
@@ -198,9 +208,9 @@ def shape(run: Run, length: float, beats: list[float], last: bool = False) -> Sh
         for n, v in enumerate(pace):                        # 片尾慢慢停住，慢一点是应该的
             cost += _speed(v, run) * (0.12 if last and n == len(pace) - 1 else 1)
         if last:
-            cost += 0.5 * (max(0.0, SETTLE[0] - left) + max(0.0, left - SETTLE[1])) ** 2
+            cost += 0.5 * (max(0.0, SETTLE[0] - left) + max(0.0, left - _enough(over, SETTLE[1]))) ** 2
         path = [(0.0, head), *zip(lands[1:], marks[1:]), (length, marks[-1] + pace[-1] * left)]
-        talk = _talk(run, lands, _due(run, lands, pace, last), length, path, None if last else 1.0)
+        talk = _talk(run, lands, _due(run, lands, pace, last), length, path, None if last else _idle(run))
         if talk and (best is None or cost + talk[1] < best.cost):
             best = Shape(length, path, lands, talk[0], cost + talk[1])
     return best

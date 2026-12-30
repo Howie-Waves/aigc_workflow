@@ -346,7 +346,7 @@ class Run:
             if f.lost is None:
                 self.say(f"  {job.item}：{e}。先等等再试")
                 f.lost = time.time()
-            if time.time() - f.lost > limits["offline_min"] * 60:
+            if e.code in (401, 403) or time.time() - f.lost > limits["offline_min"] * 60:        # 密钥不对的，等也没用
                 raise ProviderError(f"{e}。{kept}") from e
             return None
         f.lost = None

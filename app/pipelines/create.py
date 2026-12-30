@@ -1,9 +1,11 @@
 """功能一：从产品图到成片。swap 里“别人的视频”照结构重拍，也从 film() 往下走。"""
 import math
 import re
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import numpy as np
 import yaml
 from PIL import Image
 
@@ -14,14 +16,15 @@ from app.pipelines import edit, own_prompt, own_script, planner, quality, script
 from app.pipelines.looks import Looks, photo_of
 from app.pipelines.quality import SAME_VIEW, fitting, joined, lineup, mend, spell, wrong
 from app.pipelines.run import Job, Pause, Run, digest
-from app.providers.common import ProviderError
-from app.providers.registry import STORAGE, MissingInfo
+from app.providers.common import ProviderError, lines, nearest_tier
+from app.providers.registry import STORAGE, MissingInfo, tiers
 from app.schemas import (Brief, Keyframe, Outline, Pictures, ProductCard, PromptPart, RawNumbers, Script, ScriptShot, Shot, Storyboard, Suggestions, TakePlan, VideoCaps, VideoMode,
                          VideoRequest)
 
 PER_SHEET = 9             # 一张分镜图最多几格
 VIDEO = [{"multi_shot"}, {"first_frame"}]       # 先找一段里能有好几个镜头的，没有就一个镜头一段
 JOINED = ("extend", "shared_frame")             # 这两种接法，画面跟上一段是连着的
+FOLLOW = {"": "", "flow": "。第一段从它的最后一帧接着走，中间不切，同一个动作和运镜还在继续", "cut": "。第一段换一个角度，动作正好从它的最后一帧接上"}       # 怎么接着参考视频里的上一段
 LANGUAGES = {"zh": "中文", "en": "英文", "ja": "日文", "ko": "韩文", "es": "西班牙文", "fr": "法文", "de": "德文", "pt": "葡萄牙文", "id": "印尼文", "th": "泰文", "vi": "越南文"}
 
 
@@ -378,10 +381,12 @@ def tiny(r: Run, frame: Path) -> bool:
 
 def usable_caps(r: Run, name: str) -> tuple[VideoCaps, list[str]]:
     """续拍要把上一段视频传上去。没有对象存储就用不了，免得生成到一半才发现。"""
-    caps = r.caps(name)
+    caps, notes = r.caps(name), []
     if VideoMode.extend in caps.modes and caps.video_input_needs_public_url and not all(r.cfg.env.get(k) for k in STORAGE):
-        return caps.model_copy(update={"modes": caps.modes - {VideoMode.extend}}), ["没有对象存储，片子要分段时不能接着上一段拍，只能硬切过去"]
-    return caps, []
+        caps, notes = caps.model_copy(update={"modes": caps.modes - {VideoMode.extend}}), ["没有对象存储，片子要分段时不能接着上一段拍，只能硬切过去"]
+    if (sizes := tiers(r.entry("video", name), r.cfg.env)) and lines(real := nearest_tier(r.resolution, sizes)) > 1.3 * r.short_side:
+        notes.append(f"{r.title(name)} 最低只能拍 {real}，这次是按 {real} 拍、再缩小的，价钱也按 {real} 算。下次清晰度选高一档，钱一样，画面更清楚")
+    return caps, notes
 
 
 def clips(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path], looks: Looks) -> dict:
@@ -451,16 +456,45 @@ def clips(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path], look
         r.say(f"  这次要生成 {len(lengths)} 段，一共 {sum(lengths):g} 秒")
         got = r.film("clips", jobs)
         takes |= {k: v for k, v in got.items() if k.startswith("take-")}
+        real = [settled(r, p, takes[f"take-{p.take}"]["file"], main) for p in plans]
+        small = {k: TakePlan(**got[k]["patch"]) for k in patches}
+        fixed = {k: got[k] | {"patch": settled(r, p, got[k]["file"], other[p.shots[0].shot] or main).model_dump()} for k, p in small.items()}
+        shot_in = {f"take-{p.take}": takes[f"take-{p.take}"]["file"] for p in real}
         if r.edit.get("tame_light"):
-            takes = {k: v | {"file": evened(r, next(p for p in plans if k == f"take-{p.take}"), v["file"], frames)} for k, v in takes.items() if any(k == f"take-{p.take}" for p in plans)}
-            got = got | {k: got[k] | {"file": evened(r, TakePlan(**got[k]["patch"]), got[k]["file"], frames)} for k in patches}
-        shot_in = {f"take-{p.take}": takes[f"take-{p.take}"]["file"] for p in plans}
-        rough = bumps(r, plans, shot_in, {p: got[p] for p in patches}) + drifts(r, brief, board, looks, plans, shot_in, {p: got[p] for p in patches})
-        out = r.data("plan.json", {"takes": [p.model_dump() for p in plans], "patches": [got[p]["patch"] for p in patches]}, notes=notes + rough)
-        files = {f"take-{p.take}": takes[f"take-{p.take}"]["file"] for p in plans} | {p: got[p]["file"] for p in patches}
+            shot_in = {k: evened(r, p, f, frames) for p, (k, f) in zip(real, shot_in.items())}
+            fixed = {k: v | {"file": evened(r, TakePlan(**v["patch"]), v["file"], frames)} for k, v in fixed.items()}
+        rough = bumps(r, real, shot_in, fixed) + unjoined(r, real, shot_in, caps) + drifts(r, brief, board, looks, real, shot_in, fixed)
+        out = r.data("plan.json", {"takes": [p.model_dump() for p in real], "patches": [fixed[p]["patch"] for p in patches]}, notes=notes + rough)
+        files = shot_in | {p: fixed[p]["file"] for p in patches}
         return out | {"files": out["files"] | files, "clips": files}
 
     return r.step("clips", [plans, look, marks], work, gate=lambda o: r.app["gates"]["clips"])
+
+
+def settled(r: Run, plan: TakePlan, file: str, name: str) -> TakePlan:
+    """分镜图钉不到时间点上的模型，切镜头会早一点、晚一点。找出它真正切在哪，每一格的时间都跟着挪，后面照真的剪。总长不变。"""
+    cuts = [t for t in plan.shots[1:] if t.cut_in]
+    if r.caps(name).pins_keyframes or not cuts:
+        return plan
+    clip = r.dir / file
+    found = joins.pair([t.at_s for t in cuts], joins.jumps(ffmpeg.read(clip), ffmpeg.probe(clip).fps, sure=True), plan.use_from, plan.use_to)
+    was, now = zip((plan.use_from, plan.use_from), *((t.at_s, x) for t, x in zip(cuts, found) if x is not None), (plan.use_to, plan.use_to))
+    at = [plan.use_from, *(round(float(np.interp(t.at_s, was, now)), 3) for t in plan.shots[1:])]
+    shots = [t.model_copy(update={"at_s": a if n else t.at_s, "start_s": round(plan.shots[0].start_s + a - plan.use_from, 3), "duration_s": round(b - a, 3)})
+             for n, (t, a, b) in enumerate(zip(plan.shots, at, [*at[1:], plan.use_to]))]
+    return plan.model_copy(update={"shots": shots})
+
+
+def unjoined(r: Run, plans: list[TakePlan], takes: dict[str, str], caps: VideoCaps) -> list[str]:
+    """同一个镜头分在两段里拍，后一段是看着参考视频接的，不一定接得住。没接住的，告诉用户是哪个镜头。"""
+    out = []
+    for a, b in zip(plans, plans[1:]):
+        if b.seam_in != "extend" or b.shots[0].cut_in or caps.lead_in_s:
+            continue
+        ends = [ffmpeg.frame(r.dir / takes[f"take-{p.take}"], at, r.path(f"clips/seam-{b.take}-{x}.png")) for p, at, x in ((a, a.use_to - 0.05, "a"), (b, b.use_from, "b"))]
+        if grid.alike(*ends) < SAME_VIEW:
+            out.append(f"第 {b.shots[0].shot} 个镜头分在两段里拍，中间没有接住，那里画面会换一下。看着不顺，就点开它重拍")
+    return out
 
 
 def evened(r: Run, plan: TakePlan, file: str, frames: dict[int, Path]) -> str:
@@ -532,8 +566,9 @@ def take_job(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path], l
 
 
 def tail_of(r: Run, clip: Path, before: TakePlan, plan: TakePlan, name: str) -> Path:
-    """上一段用到的最后一小截，给下一段接着拍。没规定多长的，给 5 秒，让模型看清运动。"""
-    lead = r.caps(name).lead_in_s or min(5.0, before.use_to)
+    """上一段用到的最后一小截，给下一段接着拍。"""
+    caps = r.caps(name)
+    lead = caps.lead_in_s or min(caps.look_back_s, before.use_to)
     return ffmpeg.cut(clip, r.path(f"clips/lead-{plan.take}.mp4"), before.use_to - lead, before.use_to)
 
 
@@ -545,10 +580,11 @@ def take_request(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path
         shot = next(s for s in board.shots if s.index == plan.shots[0].shot)
         mode = VideoMode.first_last if following else VideoMode.first_frame
         text = r.write("clips", settings.prompt(f"video/{style}.md", shot=script.brief_of(shot)), item=item)
-        return VideoRequest(mode=mode, prompt=first_line(style, mode, plan.generate_s) + text, first_frame=frames[shot.index], last_frame=following, **common)
+        return VideoRequest(mode=mode, prompt=first_line(r.entry("video", name), mode, plan.generate_s) + text, first_frame=frames[shot.index], last_frame=following, **common)
 
     mode = VideoMode.extend if lead else VideoMode.multi_shot
-    layout, items = script.Layout(f"video/{style}.take.yaml"), script.spans(plan, board, caps.lead_in_s)
+    layout, items = script.Layout(f"video/{style}.take.yaml", given=not caps.pins_keyframes), script.spans(plan, board, caps.lead_in_s)
+    follow = "" if lead is None or caps.lead_in_s else "cut" if plan.shots[0].cut_in else "flow"        # 上一段的结尾是当参考视频给的
     if brief.talks and caps.speaks:
         script.give_lines(items, board, lambda text: own_script.talk_s(text, r.app["script"]))
     voices = r.app["voices"]
@@ -556,33 +592,48 @@ def take_request(r: Run, brief: Brief, board: Storyboard, frames: dict[int, Path
     real = portraits.filming(r, looks, [s for s in board.shots if s.index in {t.shot for t in plan.shots}])
     if caps.pins_keyframes:                     # 分镜图钉在时间点上，提示词里看不见它们，只提产品和人的标准像
         chosen, real = [], real[:caps.max_ref_images]
-    else:                                       # 分镜图只能按顺序当参考图给，至少留一张的位置给产品
-        room = caps.max_ref_images - 1
+    else:                                       # 分镜图只能按顺序当参考图给。产品和出镜的人，每个至少留一张的位置
+        if follow == "flow":                    # 要接的是真拍出来的那一帧，不是原来画的那张
+            pins[0] = (pins[0][0], ffmpeg.frame(lead, caps.look_back_s, r.path(f"clips/end-{plan.take}.png")), pins[0][2])
+        real, heads = in_turns(real)
+        room = caps.max_ref_images - heads
         starts = {s.marks[0][0] for s in items}
         chosen = pins if len(pins) <= room else [p for p in pins if p[0] in starts][:room]
         real = real[:caps.max_ref_images - len(chosen)]
     refs = [p[1] for p in chosen] + [p for _, p in real]
     names = [f"{layout.picture(n)}：第 {shot} 格，也就是 {layout.clock(at)} 那一刻的画面" for n, (at, _, shot) in enumerate(chosen, 1)]
     names += [f"{layout.picture(n)}：{what}" for n, (what, _) in enumerate(real, len(chosen) + 1)]
-    names += [f"{layout.rules['video'].format(n=1)}：上一段的结尾，接着它往下拍"] if lead else []
+    names += [f"{layout.rules['video'].format(n=1)}：上一段的结尾，接着它往下拍{FOLLOW[follow]}"] if lead else []
     # 画面可能重画过，跟分镜的文字对不上。写提示词的模型得看着真正要用的画面写，不然视频走到那一格会跳一下
     seen = [p for _, p, _ in pins] if r.entry("writer").get("sees_images") else []
     told = settings.prompt("video/_look.md", which="，".join(f"第 {n} 张是第 {shot} 格" for n, (_, _, shot) in enumerate(pins, 1))) if seen else ""
-    written = script.ask_script(lambda p, s, check=None: r.ask("clips", p, s, seen, check=check, item=item), f"video/{style}.take.md", layout, items, names, look=told, setting=portraits.setting(board) or "照每一格写的来")
-    return VideoRequest(mode=mode, prompt=layout.compose(written, items, mode, [(n, at) for n, (at, _, _) in enumerate(chosen, 1)], voice=voices.get(brief.voice) or next(iter(voices.values()))),
-                        ref_images=refs, lead_in=lead,
+    panels, voice = [(n, at) for n, (at, _, _) in enumerate(chosen, 1)], voices.get(brief.voice) or next(iter(voices.values()))
+    text = script.ask_script(lambda p, s, check=None: r.ask("clips", p, s, seen, check=check, item=item), f"video/{style}.take.md", layout, items, names,
+                             final=lambda x: layout.compose(x, items, mode, panels, voice=voice, follow=follow), most=caps.max_prompt, look=told, setting=portraits.setting(board) or "照每一格写的来")
+    return VideoRequest(mode=mode, prompt=text, ref_images=refs, lead_in=lead,
                         keyframes=[Keyframe(at_s=at, image=p) for at, p, _ in pins] if caps.pins_keyframes else [], **common)
 
 
-def first_line(style: str, mode: str, seconds: float) -> str:
-    """有的模型要在提示词最前面用固定的一句话，说明参考图对应视频的哪个时间。"""
-    path = settings.ROOT / "prompts/video" / f"{style}.first_line.yaml"
+def in_turns(parts: list[portraits.Part]) -> tuple[list[portraits.Part], int]:
+    """标准像的顺序：每个主体先轮一张，再轮第二张，免得产品的几个角度把人挤掉。另外返回一共几个主体。"""
+    seen: Counter[str] = Counter()
+    ranked = []
+    for what, p in parts:
+        who = what.split("，")[0]
+        seen[who] += 1
+        ranked.append((seen[who], (what, p)))
+    return [x for _, x in sorted(ranked, key=lambda x: x[0])], len(seen)
+
+
+def first_line(entry: dict, mode: str, seconds: float) -> str:
+    """有的模型要在提示词最前面用固定的一句话，说明参考图对应视频的哪个时间。entry：它在模型清单里的那一项。"""
+    path = settings.ROOT / "prompts/video" / f"{entry['prompt']}.first_line.yaml"
     rules = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
     if mode not in rules:
         return ""
-    f = rules["frames"]
-    count = f["plus"] + max(0, math.ceil((seconds * f["fps"] - f["plus"]) / f["step"] - 1e-6)) * f["step"]
-    return settings.fill(rules[mode], {"end": f"{count / f['fps']:.2f}"}) + "\n\n"
+    if f := entry.get("frames"):                # 只认这几种帧数的，真正拍出来会比要的长一点
+        seconds = (f["plus"] + max(0, math.ceil((seconds * f["fps"] - f["plus"]) / f["step"] - 1e-6)) * f["step"]) / f["fps"]
+    return settings.fill(rules[mode], {"end": f"{seconds:.2f}"}) + "\n\n"
 
 
 def raw_video(r: Run, brief: Brief) -> None:
@@ -597,12 +648,14 @@ def raw_video(r: Run, brief: Brief) -> None:
     if len(cells) > 1:
         return raw_parts(r, brief, caps, room, cells, inputs, pictures, notes)
 
-    def request() -> VideoRequest:
-        return VideoRequest(mode=mode, prompt=brief.raw_prompt, duration_s=caps.fit(brief.duration_s), resolution=r.resolution, ratio=brief.ratio, audio=True, **pictures)
-
     def work():
+        text, more = own_prompt.shortened(r, brief.raw_prompt, caps.max_prompt)
+
+        def request() -> VideoRequest:
+            return VideoRequest(mode=mode, prompt=text, duration_s=caps.fit(brief.duration_s), resolution=r.resolution, ratio=brief.ratio, audio=True, **pictures)
+
         got = r.film("clips", [Job("take-1", lambda: [inputs, r.nonce("clips")], request, r.path("clips/take-1.mp4"), name, brief.duration_s)])
-        return {"files": {"take-1": got["take-1"]["file"]}}
+        return {"files": {"take-1": got["take-1"]["file"]}, "notes": [*more, *notes]}
 
     clip = r.dir / r.step("clips", inputs, work, gate=lambda o: r.app["gates"]["clips"])["files"]["take-1"]
 
@@ -615,7 +668,7 @@ def raw_video(r: Run, brief: Brief) -> None:
 
 def raw_parts(r: Run, brief: Brief, caps: VideoCaps, room: planner.Room, cells: list[planner.Cell], inputs: list, pictures: dict, notes: list[str]) -> None:
     """一段拍不完的：先把提示词按时间分开，再一段接一段地拍。后一段看得到前一段的结尾，和前面拍好的几张画面，人和地方才不会变。"""
-    name, layout = r.models["video"], script.Layout(f"video/{r.entry('video')['prompt']}.take.yaml")
+    name, layout = r.models["video"], script.Layout(f"video/{r.entry('video')['prompt']}.take.yaml", given=not caps.pins_keyframes)
 
     def divide():
         parts, more = own_prompt.split(r, brief, cells, room, caps, layout)

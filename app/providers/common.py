@@ -15,17 +15,23 @@ from app import settings
 
 T = TypeVar("T")
 BUSY = {408, 429, 500, 502, 503, 504, 529}
+HINTS = {401: "密钥不对，检查 .env 里这一家的密钥有没有贴全、贴错行。", 402: "账户里的钱不够了，去它的网站充值，再点“接着做”。"}
 
 
 class ProviderError(RuntimeError):
-    """模型那边退回来的错。这句话会直接给用户看。"""
+    """模型那边退回来的错。这句话会直接给用户看。code：对方给的状态码，没连上的是 0。"""
+
+    def __init__(self, text: str, code: int = 0):
+        super().__init__(text)
+        self.code = code
 
 
-def send(web: httpx.Client, method: str, url: str, who: str, retries: int = 2, once: bool = False, private: Callable[[str], str] | None = None, **kw) -> httpx.Response:
+def send(web: httpx.Client, method: str, url: str, who: str, retries: int = 2, once: bool = False, private: Callable[[str], str] | None = None, hints: dict[int, str] = {}, **kw) -> httpx.Response:
     """发请求。网络断、对方忙，就等一会儿再试。
 
     once 用在提交视频任务上：请求可能已经到了对方那里才断网，重发会花两份钱，所以只有确定没连上、或对方明说没收时才重试。
     private 用在内部服务上：退回来的原文不能给用户看，由它收走，换成一句能给用户看的话。
+    hints：这一家的哪个状态码该怎么办，写在它的原文前面。
     """
     for n in range(retries + 1):
         last, began = n == retries, time.time()
@@ -46,8 +52,7 @@ def send(web: httpx.Client, method: str, url: str, who: str, retries: int = 2, o
                     raise ProviderError(f"{who} 回来的是一张网页，不是数据。{private(r.text) if private else '多半是 .env 里的网址填错了'}")
                 return r
             if last or r.status_code not in ({429} if once else BUSY):
-                hint = "密钥不对，检查 .env 里这一家的密钥有没有贴全、贴错行。" if r.status_code == 401 else ""
-                raise ProviderError(f"{who} 退回了请求（{r.status_code}）：{private(r.text) if private else hint + explain(r)}")
+                raise ProviderError(f"{who} 退回了请求（{r.status_code}）：{private(r.text) if private else (HINTS | hints).get(r.status_code, '') + explain(r)}", r.status_code)
         time.sleep(2 ** n * 2)
     raise AssertionError("走不到这里")
 
@@ -97,6 +102,14 @@ def save(data: bytes, out: Path) -> Path:
 def fetch(web: httpx.Client, url: str, out: Path, who: str, retries: int = 2) -> Path:
     """各家给的链接大多 24 小时就失效，拿到马上存下来。"""
     return save(send(web, "GET", url, who, retries, follow_redirects=True).content, out)
+
+
+def on_white(img: Image.Image) -> Image.Image:
+    """透明的地方垫白，不然会变黑。"""
+    if img.mode in ("RGBA", "LA", "P"):
+        img = img.convert("RGBA")
+        img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img)
+    return img.convert("RGB")
 
 
 def image_bytes(path: Path, max_side: int = 2048) -> tuple[bytes, str]:

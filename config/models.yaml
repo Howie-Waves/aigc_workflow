@@ -5,19 +5,27 @@
 # only_at：只认这个官方网址。.env 里填的是别处的（中转站），就当它没开通；换成官方的，马上就能用。
 # model_env：.env 里填了这一项，就用它写的模型名，不填就用 model 写的。各家中转站叫法不一样，所以能改。
 # hidden：不出现在网页的模型清单里，点名才会用。
+# frames：只认哪几种帧数的，写在这里，提示词里的秒数照它算。
+# resolutions：能拍哪几档清晰度。resolutions_at：同一个模型，填的是这家网址时，改用这几档。
 # caps 里和衔接有关的几项：
 #   modes 里的 multi_shot  一段里能有好几个镜头；extend  能接着上一段往下拍
 #   pins_keyframes  能把分镜图钉在指定的时间点（最贴近九宫格）。没有这项的，分镜图按顺序当参考图给
 #   cut_step_s      切点只认几秒的整数倍；lead_in_s  续拍时开头会重复上一段多长，剪的时候去掉
+#   look_back_s     没有 lead_in_s 的，续拍时把上一段最后几秒当参考视频给它看
 #   limits          某个模式的时长上下限跟 min_s、max_s 不一样时写在这里
+#   max_prompt      提示词最多几个字符。太长的，程序会先压短
 same_as: {API_IMAGE_KEY: API_KEY}      # 左边这项没填，就用右边那项的
 
 prefer:                       # 没指定时，按顺序用第一个“该填的都填了、能力够”的。没写在这里的，点名才会用
   vision: [my-api, chatgpt, claude-sonnet, deepseek-flash]        # 想默认用 GPT 官方的，填好官方密钥，再把 gpt-sol 加到最前面
   writer: [my-api, chatgpt, claude-sonnet, deepseek-pro, deepseek-flash]
   image: [my-api-image, chatgpt-image, qwen-image-multi, qwen-image-pro]                    # 同上，加的是 gpt-image-quality。千问 2.1 Pro 一次能看 10 张参考图，3.0 Pro 只能看 3 张，人和产品要对得上，看得多的排前面
-  video: [h3-comfyui, seedance, h3-official, seedance-flash]
+  video: [h3-official, h3-comfyui, seedance, seedance-flash]        # 填了 MiniMax 的地址和密钥，就用官方接口；没填、填了显卡电脑的，就用那台
   music: [ace-comfyui]        # 配乐。不给用户挑，没有就不配
+
+missing:                      # 一个能用的都没有时，告诉用户怎么办。没写在这里的，就列出每个模型缺什么
+  video: 先填上你自己的 MiniMax H3 的 Base URL 和 API Key，才能拍视频。关掉程序的黑色窗口，重新双击“启动.command”，它会在那里问你。去哪里拿，看 配置说明.md 的第 2 步
+  music: 自动配乐要用自己的显卡电脑来做。没有的话，也可以放一首自己有授权的歌，把它的位置写到 config/app.yaml 的 edit.bgm
 
 models:
   # 自己填的接口：中转站或 OpenAI 官方，一个地址加一把密钥。填了就优先用它，没填就用下面的 ChatGPT 应用
@@ -74,13 +82,37 @@ models:
     {title: 千问生图 2.1 Pro, roles: [image], driver: image_qwen, model: qwen-image-2.1-pro, env: [DASHSCOPE_API_KEY, DASHSCOPE_BASE_URL], max_refs: 10, params: {prompt_extend: false, watermark: false}, sheet: {"16:9": [2688, 1536], "9:16": [1536, 2688]}}   # 官方列出的尺寸，切格子时再裁准
 
   # 生视频
+  h3-official:                # MiniMax 官方接口，按秒收费，默认用它。用户填自己的 Base URL 和 API Key
+    title: MiniMax H3 官方接口
+    roles: [video]
+    driver: video_minimax
+    prompt: h3
+    model: MiniMax-H3
+    env: [MINIMAX_API_KEY, MINIMAX_BASE_URL]
+    base_url_env: MINIMAX_BASE_URL
+    resolutions: [768p, 2k]       # 国内站和国际站都有的。填了别的网址，也按这个来
+    resolutions_at: {minimax.io: [480p, 768p, 2k]}        # 国际站多一档 480P
+    remind: 按秒收费，花的是你 MiniMax 账户里的钱。
+    caps:
+      modes: [first_frame, first_last, reference, multi_shot, extend]        # 换产品走 reference：把原片当参考视频给它，写明是在改这一段
+      min_s: 4
+      max_s: 15
+      max_ref_images: 9
+      max_ref_videos: 3
+      concurrency: 3              # 官方上限是 30 个，先少开点
+      look_back_s: 3              # 参考视频也按秒收费，够看清动作就行
+      max_pins: 4
+      max_prompt: 7000
+      speaks: true                # 提示词里写了台词就会念出来，中文英文都行
   h3-comfyui:                 # 自己租的显卡电脑上的 ComfyUI
-    title: MiniMax H3
+    title: MiniMax H3（自己的显卡）
     roles: [video]
     driver: video_comfyui
     prompt: h3
     env: [COMFY_URL]
+    remind: 拍视频之前先去 AutoDL 开机，用完记得关机。
     free_first: true            # 每段开跑前先清空显存。连着跑 H3 不清，容易显存不够
+    frames: {fps: 24, step: 17, plus: 5}          # 只认这几种帧数：17 的倍数加 5。要 5 秒，得到 124 帧，也就是 5.17 秒
     workflows: {first_frame: h3_fl2va, first_last: h3_fl2va, reference: h3_ref2va, multi_shot: h3_ref2va, extend: h3_ref2va, edit: h3_edit}
     caps:
       modes: [first_frame, first_last, reference, multi_shot, extend, edit]
@@ -93,18 +125,8 @@ models:
       lead_in_s: 0.9167           # 22 帧。H3 只认 5、22、39……这种帧数
       limits: {edit: [3.75, 12.25]}    # 90～294 帧，Viggle Remake 官方建议的范围
       max_pins: 4
-      speaks: true                # 提示词里写了台词就会念出来，中文英文都行
+      speaks: true
     license: minimax-h3-community
-  h3-official:
-    title: MiniMax H3 官方接口
-    roles: [video]
-    driver: video_minimax
-    prompt: h3
-    model: MiniMax-H3
-    resolutions: [480p, 768p, 2k]
-    env: [MINIMAX_API_KEY]
-    base_url_env: MINIMAX_BASE_URL
-    caps: {modes: [first_frame, first_last, reference, multi_shot], min_s: 4, max_s: 15, max_ref_images: 9, max_ref_videos: 3, concurrency: 3, speaks: true}   # 官方上限是 30 个，先少开点
   seedance:
     title: Seedance 2.6
     roles: [video]

@@ -109,6 +109,13 @@ def ask(questions: list[dict]) -> dict[str, str]:
     return out
 
 
+def fill(a: argparse.Namespace) -> None:
+    try:
+        setup.ask(a.if_needed)
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("\n先停在这里，填过的都留着。想接着填，再运行一次就行")
+
+
 def report(p: dict) -> None:
     pid, folder = p["id"], storage.project_dir(p["id"])
     print(f"\n项目 {pid}：{STATE[p['status']]}")
@@ -146,7 +153,7 @@ def main() -> None:
              ("--font", {"metavar": "字体", "help": "画面上的字用哪种字体，能选的写在 config/app.yaml 的 fonts"}),
              ("--review", {"action": argparse.BooleanOptionalAction, "default": None, "help": "逐步确认。--no-review 是一键完成，中间不停"})]
     pid = ("id", {"help": "项目编号"})
-    command("setup", lambda a: setup.ask(), "第一次用：一步一步问你，把 .env 填好")
+    command("setup", fill, "第一次用：一步一步问你，把 .env 填好", ("--if-needed", {"action": "store_true", "help": "没填过用什么拍视频才问，填过就什么也不做。双击打开程序时用的"}))
     command("check", lambda a: setup.check(), "查一遍配置：密钥对不对、显卡电脑连不连得上、缺不缺东西")
     command("models", show_models, "四个位置各有哪些模型、哪个缺密钥")
     command("create", create, "从产品图生成一条视频", ("images", {"nargs": "+", "metavar": "图", "help": "产品图，一张或几张"}),

@@ -6,8 +6,7 @@ video: "<Video {n}>"
 subject: "<Subject {n}> is {text}"
 keep: "<Subject {n}> (appears in {shots}): fully_preserved - the identity, shape, proportions, colours, materials and label stay exactly as defined in every frame, from every angle and after every cut."
 light: " One fixed lighting setup holds from the first frame to the last, with the same direction, softness, colour and highlight brightness in every shot: {text}"      # 接在 style 后面
-panel: "<Picture {n}> is the keyframe of [Shot {shot}] at {at}."                 # 分镜图只能当参考图给的时候才用
-keep_panel: "<Picture {n}> ([Shot {shot}] keyframe): fully_preserved - the composition, framing and lighting are retained."
+about: 参考图，提示词里就用这些名字。它们是产品和人的标准像，只用来认样子，不是视频里的画面：
 shot_name: "[Shot {n}]"
 shots: ["[Shot {n}] {text}", "[Shot {n}] At {from}, the shot cuts to {text}"]    # 第一个镜头，后面的镜头
 stray_time: '\d\d:\d\d'                         # 时间只由程序写在切的地方。连续镜头里出现时间，这个模型会在那里多切一刀，要重写
@@ -41,6 +40,34 @@ parts:
         没分段落的，在最前面写 [video continuation + reference generation]，再用一句话说清楚是接着上一段的最后一刻往下拍，中间不切。
       - goes_on 是 false 的那几段，不要写 video continuation，也不要提上一段。
     line: "[video continuation + reference generation] The target video is a seamless continuation of the previous part of the same film. It opens on the last moment of that part and carries straight on, without a cut."
+# 有的接口不能把分镜图钉在某一秒，只能当参考图给；续拍也只能把上一段当参考视频给。这时上面同名的几条换成下面这样写。照官方指南第 2、4、5 节
+given:
+  about: 参考图，提示词里就用这些名字。写着“第几格”的，是视频走到那里的画面，程序会自己写明哪个镜头从哪一张开始，你不用再提；其他的是产品和人的标准像，只用来认样子：
+  limit: "\n- 长短：这个模型收的字数有限。上面几样加起来最多 {words} 个英文单词，别超过。动作、运镜和构图写清楚，形容少写，同一句话不说两遍。"
+  panel:                                        # first 是镜头开头的那一张，later 是中途走到的
+    first: "<Picture {n}> is the first frame of [Shot {shot}]."
+    later: "<Picture {n}> is a keyframe of [Shot {shot}], {when}."
+  keep_panel:
+    first: "<Picture {n}> ([Shot {shot}] first frame): fully_preserved - the composition, framing and lighting are retained."
+    later: "<Picture {n}> ([Shot {shot}] keyframe): fully_preserved - the composition, framing and lighting are retained."
+  match:                                        # 接在对应镜头的后面。不能写几分几秒，写了会多切一刀
+    first: " The shot begins from <Picture {n}>."
+    later: " Without a cut, the same camera move carries the framing on to <Picture {n}> {when}."
+  when: [[0.3, about a quarter of the way through the shot], [0.42, about a third of the way through the shot], [0.58, about halfway through the shot], [0.71, about two thirds of the way through the shot], [0.88, about three quarters of the way through the shot], [9, at the end of the shot]]
+  lead:                                         # 上一段的结尾。flow 是同一个镜头接着拍，cut 是换个角度、动作接着走
+    define: "<Video 1> is the last few seconds of the previous part of the same film, and the target video continues from its last frame."
+    keep: "<Video 1> (continuation starting point): fully_preserved - the people, the product, the place, the light and the direction and speed of the camera carry on unchanged."
+    flow: "[Shot 1] Without a cut, the last frame of <Video 1> carries straight on into {text}"
+    cut: "[Shot 1] The action carries on from the last frame of <Video 1> as the view changes to {text}"
+  parts:
+    goes_on:
+      mark: "<Video 1>"
+      how: |
+        - goes_on 是 true 的那几段，会把上一段的最后几秒当参考视频给它，叫 <Video 1>，新的画面从它的最后一帧接着走。[Shot 1] 就写还在继续的那个动作和运镜，例如 [Shot 1] Without a cut from the last frame of <Video 1>, the same slow push-in is still gliding towards the bottle。不要从头再来一遍。
+          原文分了 subject_definitions、summary 这些段落的：subject_definitions 最前面加一条 <Video 1> is the last few seconds of the previous part of the same film, and the target video continues from its last frame. summary 开头的方括号换成 [video continuation + reference generation]，后面先写 The target video continues <Video 1> from its last frame. retention_analysis 最前面加一条 <Video 1> (continuation starting point): fully_preserved - the people, the product, the place, the light and the camera direction carry on unchanged.
+          没分段落的，在最前面写 [video continuation + reference generation]，再写 The target video continues <Video 1> from its last frame, without a cut.
+        - goes_on 是 false 的那几段，不要写 video continuation，也不要提 <Video 1>。
+      line: "[video continuation + reference generation] <Video 1> is the last few seconds of the previous part of the same film. The target video continues from its last frame and carries straight on, without a cut."
 text: |
   subject_definitions:
   {{subjects}}

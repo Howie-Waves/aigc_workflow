@@ -50,11 +50,33 @@ def at(frames: np.ndarray, seconds: float, fps: float) -> np.ndarray:
     return frames[min(len(frames) - 1, max(0, round(seconds * fps)))]
 
 
-def jumps(v: np.ndarray, fps: float) -> list[float]:
-    """画面在第几秒突然换了一下：这一帧的变化比前后几帧都大很多。安排好的硬切也算在里面，由流程去掉。"""
-    change = np.abs(np.diff(v.astype(np.float32).mean(axis=3), axis=0)).mean(axis=(1, 2))
+def jumps(v: np.ndarray, fps: float, sure: bool = False) -> list[float]:
+    """画面在第几秒突然换了一下：这一帧的变化比前后几帧都大很多。安排好的硬切也算在里面，由流程去掉。
+
+    sure：只要真的切了镜头的。看颜色变了多少，前后一样亮的也认得出来；飞快地甩一下不算。真拍的片子里量过，切镜头都在 5.9 倍以上，别的不到 3.6 倍。
+    """
+    v = v.astype(np.float32) if sure else v.astype(np.float32).mean(axis=3, keepdims=True)
+    change = np.abs(np.diff(v, axis=0)).mean(axis=(1, 2, 3))
     near = [np.median(np.r_[change[max(0, i - 6):i], change[i + 1:i + 7]]) for i in range(len(change))]
-    return [(i + 1) / fps for i, c in enumerate(change) if c > 9 and c > 3 * near[i]]
+    return [(i + 1) / fps for i, c in enumerate(change) if c > 9 and c > (4.5 if sure else 3) * near[i]]
+
+
+def pair(asked: list[float], real: list[float], begin: float, end: float, reach: float = 1.0, least: float = 0.4) -> list[float | None]:
+    """写好的几个切点，各自真正切在第几秒。按先后一对一，加起来差得最少；差得超过 reach 秒的不算，返回 None。
+
+    begin、end：这一段用到的头和尾。对上以后，每个镜头至少还要剩 least 秒，不然多半是对错了。
+    """
+    ways: dict[int, tuple[float, list[float | None]]] = {-1: (0.0, [])}          # 用到第几个真的切点 → 一共差多少，每个对到哪
+    for t in asked:
+        more: dict[int, tuple[float, list[float | None]]] = {}
+        for k, (cost, way) in ways.items():
+            last = next((x for x in reversed(way) if x is not None), begin)
+            spots = [(k, reach, None)] + [(j, abs(x - t), x) for j, x in enumerate(real) if j > k and abs(x - t) < reach and last + least <= x <= end - least]
+            for j, off, x in spots:
+                if j not in more or cost + off < more[j][0]:
+                    more[j] = (cost + off, [*way, x])
+        ways = more
+    return min(ways.values(), key=lambda w: w[0])[1]
 
 
 def flares(v: np.ndarray, fps: float, rise: float = 0.1) -> list[float]:

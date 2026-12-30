@@ -7,37 +7,99 @@ import subprocess
 import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 
 import httpx
 
 from app import settings
 from app.providers.common import ProviderError
-from app.providers.registry import WORKFLOWS, make
+from app.providers.registry import WORKFLOWS, MissingInfo, make, pick
 
 ENV = settings.ROOT / ".env"
-MINE, MINE_IMAGE, APP, GPU = "my-api", "my-api-image", "chatgpt", "h3-comfyui"          # models.yaml 里的名字
+MINE, MINE_IMAGE, APP, H3, GPU = "my-api", "my-api-image", "chatgpt", "h3-official", "h3-comfyui"          # models.yaml 里的名字
+SITES = {"国际站": ("https://api.minimax.io", "https://platform.minimax.io/console/keys"), "国内站": ("https://api.minimaxi.com", "https://platform.minimax.cn")}       # Base URL，和拿密钥的网页
 
 
 # ---- 问 ----
-def ask() -> None:
+def ask(if_needed: bool = False) -> None:
+    """if_needed：打开程序时用的。填过用什么拍视频，就什么也不问；没填过，只问还缺的。"""
+    new = not ENV.exists()
+    if if_needed and not new and films():
+        return
     if not sys.stdin.isatty():
-        raise ValueError("这个命令要在终端里跑，因为要问你几个问题")
-    if not ENV.exists():
+        if not if_needed:
+            raise ValueError("这个命令要在终端里跑，因为要问你几个问题")
+        if new:                                 # 不是双击打开的，没法问，先照样打开
+            shutil.copy(settings.ROOT / ".env.example", ENV)
+        return
+    if new or not if_needed:
+        print("\n一共两件事：用谁来想和画，用谁来拍。随时按 control + C 退出，下次再来。")
+        ask_mind()
+    else:
+        print("\n还差一件事：用谁来拍视频。")
+    ask_camera(settings.load().env)
+    print("\n查一遍能不能用。")
+    if not check() and if_needed:
+        input("\n看清楚了按回车，先把程序打开：")
+
+
+def ask_mind() -> None:
+    print("\n【1】看图、写分镜、画图，用哪种？\n  1. 这台电脑上登录好的 ChatGPT 应用。不用密钥，花你订阅的额度\n  2. 中转站，或 OpenAI 官方接口。填一个地址和一把密钥，按用量付费")
+    said = choose("选 1 或 2：", "12")
+    if not ENV.exists():                        # 答了第一个问题才建。没答就退出的，下次从头问
         shutil.copy(settings.ROOT / ".env.example", ENV)
     have = settings.load().env
-    print("\n一共两件事：用谁来想和画，用谁来拍。随时按 control + C 退出，下次再来。")
-    print("\n【1】看图、写分镜、画图，用哪种？\n  1. 这台电脑上登录好的 ChatGPT 应用。不用密钥，花你订阅的额度\n  2. 中转站，或 OpenAI 官方接口。填一个地址和一把密钥，按用量付费")
-    if choose("选 1 或 2：", "12") == "1":
-        if have.get("API_KEY") and yes("你以前填过接口。改用 ChatGPT 的话，要把那几行停用（前面加 #，不会删掉）。好吗？"):
-            switch_off(["API_KEY", "API_BASE_URL"])
-    else:
+    if said == "2":
         ask_api(have)
-    print("\n【2】拍视频要一台自己租的显卡电脑，上面跑着 ComfyUI。网址在哪，看 配置说明.md 的第 2 步。")
+    elif have.get("API_KEY") and yes("你以前填过接口。改用 ChatGPT 的话，要把那几行停用（前面加 #，不会删掉）。好吗？"):
+        switch_off(["API_KEY", "API_BASE_URL"])
+
+
+def ask_camera(have: dict[str, str]) -> None:
+    usual = "2" if have.get("COMFY_URL") and not have.get("MINIMAX_API_KEY") else "1"
+    print("\n【2】拍视频，用哪种？\n  1. MiniMax H3 官方接口。填你自己的 Base URL 和 API Key，按秒收费，15 秒的片子大约 4 到 10 块钱\n  2. 自己租的显卡电脑，上面跑着 ComfyUI，按小时付租金")
+    if choose(f"选 1 或 2（直接回车就是 {usual}）：", "12", usual) == "1":
+        return ask_minimax(have)
+    if have.get("MINIMAX_API_KEY") and yes("你以前填过 MiniMax 的密钥。改用自己的显卡电脑，要把那几行停用（前面加 #，不会删掉）。好吗？"):
+        switch_off(["MINIMAX_API_KEY", "MINIMAX_BASE_URL"])
     kept = "。直接回车就用原来的" if have.get("COMFY_URL") else "。还没租就直接回车，以后再填"
-    if url := input(f"把 ComfyUI 的网址贴在这里{kept}：").strip():
+    if url := input(f"网址在哪，看 配置说明.md 的第 2 步。\n把 ComfyUI 的网址贴在这里{kept}：").strip():
         write({"COMFY_URL": url})
-    print("\n填好了，查一遍能不能用。")
-    check()
+
+
+def ask_minimax(have: dict[str, str]) -> None:
+    url, key = have.get("MINIMAX_BASE_URL") or SITES["国际站"][0], have.get("MINIMAX_API_KEY", "")
+    print("\n密钥在你自己的 MiniMax 账户里拿，要先注册、充值。两个站的密钥不通用，在哪个站拿的，就填哪个站的网址：")
+    for name, (base, page) in SITES.items():
+        print(f"  {name}：Base URL 是 {base}，拿密钥去 {page}")
+    while True:
+        url = input(f"Base URL（直接回车就用 {url}）：").strip() or url
+        url = url if "://" in url else f"https://{url}"
+        key = getpass.getpass(f"API Key。贴进来不会显示，贴完按回车（{'直接回车就用原来的' if key else '还没有就直接回车，以后再填'}）：").strip() or key
+        if not key:
+            return print("那先不填。填好之前拍不了视频，下次打开程序会再问你。")
+        if (site := right_site(url, key)) != url:
+            print(f"这把密钥是另一个站的，Base URL 已经替你换成 {site}")
+            url = site
+        write({"MINIMAX_BASE_URL": url, "MINIMAX_API_KEY": key})
+        if step("Base URL 和 API Key 对得上", lambda: official(settings.load())) or not yes("再填一次吗？"):
+            return
+
+
+def right_site(url: str, key: str) -> str:
+    """两个站常有人填反。填的那个站不认这把密钥，就问问 MiniMax 的另一个站，认的话就用那边的网址。别的网址不乱猜。"""
+    bases = [base for base, _ in SITES.values()]
+    others = [x for x in bases if urlsplit(x).hostname != urlsplit(url).hostname]
+    for base in [url, *others] if len(others) < len(bases) else []:
+        cfg = settings.load()
+        cfg.env.update(MINIMAX_BASE_URL=base, MINIMAX_API_KEY=key)
+        try:
+            make(H3, "video", cfg).hello()
+            return base
+        except ProviderError as e:
+            if e.code != 401:                   # 断网、没钱这些，不是填反了
+                break
+    return url
 
 
 def ask_api(have: dict[str, str]) -> None:
@@ -59,8 +121,8 @@ def ask_api(have: dict[str, str]) -> None:
             write({entry["model_env"]: said})
 
 
-def choose(text: str, allowed: str) -> str:
-    while (said := input(text).strip()) not in list(allowed):
+def choose(text: str, allowed: str, usual: str = "") -> str:
+    while (said := input(text).strip() or usual) not in list(allowed):
         pass
     return said
 
@@ -96,7 +158,22 @@ def save(lines: list[str]) -> None:
 
 
 # ---- 查 ----
-def check() -> None:
+def films() -> str | None:
+    """现在默认用哪个模型拍视频。一个都没填好，就是没有。"""
+    cfg = settings.load()
+    try:
+        return pick(cfg.models, "video", cfg.env)
+    except MissingInfo:
+        return None
+
+
+def remind() -> str:
+    """打开程序以后，黑色窗口里提醒的那句话。"""
+    name = films()
+    return settings.load().models["models"][name].get("remind", "") if name else "还没填 MiniMax H3 的 Base URL 和 API Key，现在拍不了视频。关掉这个窗口再打开，会再问你一次。"
+
+
+def check() -> bool:
     cfg = settings.load()
     mine = bool(cfg.env.get("API_KEY") or cfg.env.get("API_BASE_URL"))
     if mine:
@@ -105,9 +182,18 @@ def check() -> None:
     else:
         print("\n看图、写分镜、画图：用这台电脑上的 ChatGPT 应用")
         good = [step("装了，也登录了", lambda: signed_in(cfg))]
-    print("拍视频：你自己的显卡电脑")
-    good.append(step("连得上，要用的东西都在", lambda: gpu(cfg)))
+    name, own = films(), bool(cfg.env.get("COMFY_URL"))
+    if name in (None, H3):
+        print("拍视频：MiniMax H3 官方接口")
+        good.append(step("Base URL 和 API Key 对得上", lambda: official(cfg)))
+    if own:
+        print("拍视频和配乐：你自己的显卡电脑" if name == GPU else "配乐：你自己的显卡电脑。没开机的时候照样能拍，只是没有配乐")
+        ready = step("连得上，要用的东西都在", lambda: gpu(cfg))
+        good += [ready] if name == GPU else []
+    elif cfg.app["edit"]["bgm"] == "auto":
+        print(f"配乐：没有。{cfg.models['missing']['music']}")
     print("\n都好了。双击 启动.command 就能用。" if all(good) else "\n打 ✗ 的还不能用。改好以后再查一遍：uv run python -m app.cli check")
+    return all(good)
 
 
 def step(title: str, work: Callable[[], str | None]) -> bool:
@@ -159,6 +245,19 @@ def listed(base: str, key: str) -> list[str] | None:
         return sorted(x["id"] for x in r.json()["data"]) if r.status_code == 200 else None
     except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError):
         return None
+
+
+def official(cfg: settings.Settings) -> str:
+    """看一眼任务清单，不花钱。"""
+    entry = cfg.models["models"][H3]
+    if lost := [k for k in reversed(entry["env"]) if not cfg.env.get(k)]:
+        raise ValueError(f".env 里的 {'、'.join(lost)} 还空着。运行 uv run python -m app.cli setup，照着填")
+    try:
+        return make(H3, "video", cfg).hello() or entry["remind"]
+    except ProviderError as e:
+        if e.code == 401:
+            raise ValueError("它说密钥不对。重新复制一次，看贴全了没有；再看看 Base URL 跟密钥是不是同一个站的，国际站和国内站不通用") from e
+        raise
 
 
 def gpu(cfg: settings.Settings) -> str:

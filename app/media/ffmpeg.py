@@ -94,6 +94,17 @@ def cut(src: Path, out: Path, start_s: float, end_s: float, fps: float | None = 
     return out
 
 
+def lighter(src: Path, out: Path, side: int, seconds: tuple[float, float], rate: str) -> Path:
+    """压小一点再传给别人：最短边不超过 side，码率不超过 rate。seconds：最短、最长几秒，太短的在开头停住第一帧补够，太长的去掉结尾。"""
+    info = probe(src)
+    k, wait = min(1.0, side / min(info.width, info.height)), max(0.0, seconds[0] - info.duration_s)
+    size = "x".join(str(round(x * k / 2) * 2) for x in (info.width, info.height))
+    run(["-i", src, *([] if info.has_audio else SILENCE), "-map", "0:v:0", "-map", "0:a:0" if info.has_audio else "1:a:0",
+         "-vf", f"scale={size}:flags=lanczos,setsar=1,tpad=start_duration={wait:.3f}:start_mode=clone", "-af", f"adelay={wait * 1000:.0f}:all=1", "-t", f"{min(info.duration_s + wait, seconds[1] - 0.05):.3f}",
+         "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-maxrate", rate, "-bufsize", rate, "-pix_fmt", "yuv420p", *SOUND, "-movflags", "+faststart", out])
+    return out
+
+
 def frame(src: Path, at_s: float, out: Path) -> Path:
     """截一张图。时间超过结尾就给最后一帧。"""
     info = probe(src)

@@ -42,13 +42,15 @@ def main() -> None:
     count = settings.load().app["worker"]["projects"]
     for _ in range(count):
         threading.Thread(target=work, daemon=True).start()
-    for name in ("SIGINT", "SIGTERM", "SIGHUP"):        # 被别的程序叫停、窗口被关掉，都跟按 Ctrl+C 一样收尾
-        if hasattr(signal, name):
-            signal.signal(getattr(signal, name), signal.default_int_handler)
+    calls = [getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name)]
+    for x in calls:                             # 被别的程序叫停、窗口被关掉，都跟按 Ctrl+C 一样收尾
+        signal.signal(x, signal.default_int_handler)
     print(f"在等任务，最多 {count} 个项目一起做。按 Ctrl+C 停下", flush=True)
     try:
         threading.Event().wait()
     except KeyboardInterrupt:
+        for x in calls:                         # 按 Ctrl+C 时，窗口和启动程序会各叫停一次，收尾只做一遍
+            signal.signal(x, signal.SIG_IGN)
         stopping.set()
         time.sleep(1)                           # 等被打断的那几步把状态写完，再统一改回排队，下次启动接着做
         for pid in busy:

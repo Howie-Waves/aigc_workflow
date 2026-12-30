@@ -16,6 +16,12 @@ between: "\n"
 stop: "."
 match: " At {at} the scene matches <Picture {n}>."                               # 接在对应镜头的后面
 task: {edit: "[video editing] The target video is an edited version of <Video 1>.", reference: "[video editing + reference generation] The target video is an edited version of <Video 1>."}
+given:                                         # 原片只能当参考视频给的（官方接口），这几条换成官方指南的说法。镜头里不写几分几秒，写了会多切一刀
+  limit: "\n- 长短：这个模型收的字数有限。上面几样加起来最多 {words} 个英文单词，别超过。同一句话不说两遍。"
+  panel: "<Picture {n}> is a keyframe of [Shot {shot}] of the target video, showing <Subject 1> in place."
+  keep_panel: "<Picture {n}> ([Shot {shot}] keyframe): fully_preserved - the look, position, size and orientation of <Subject 1> are retained."
+  shots: ["[Shot {n}] {text}", "[Shot {n}] At {from}, the shot cuts to {text}"]
+  match: " The shot's keyframe corresponds to <Picture {n}>."
 text: |
   subject_definitions:
   <Video 1> is the source video for the target video edit.

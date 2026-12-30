@@ -2,12 +2,16 @@
 
 内容由 writer 写；时间点、编号、台词原话和各家的固定格式由程序按 prompts/ 里的 yaml 拼，免得大模型抄错。
 """
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from app import settings
+from app.providers.common import ProviderError
 from app.schemas import Shot, Storyboard, TakePlan, TakeScript
+
+WORD = 6.6                # 一个英文单词平均占几个字符，空格和标点算在里面
 
 
 @dataclass
@@ -90,10 +94,12 @@ def spans(plan: TakePlan, board: Storyboard, lead_s: float) -> list[Span]:
 
 
 class Layout:
-    """prompts/ 里的一份 yaml：某一家的提示词怎么拼。"""
+    """prompts/ 里的一份 yaml：某一家的提示词怎么拼。given：分镜图、原片和上一段都只能当参考素材给，同名的几条换成它 given 里写的。"""
 
-    def __init__(self, name: str):
+    def __init__(self, name: str, given: bool = False):
         self.rules = settings.table(name)
+        for k, v in (self.rules.pop("given", None) or {}).items() if given else ():
+            self.rules[k] = self.rules[k] | v if isinstance(v, dict) and isinstance(self.rules.get(k), dict) else v
 
     def clock(self, seconds: float) -> str:
         minutes = int(seconds // 60)
@@ -118,12 +124,24 @@ class Layout:
             return words
         return self.rules["narrator"].format(who=voice[0].upper() + voice[1:] if first else "The same narrator", n=x.voice, line=words)
 
-    def compose(self, script: TakeScript, items: list[Span], mode: str, panels: list[tuple[int, float]] = [], products: list[int] = [], voice: str = "") -> str:
-        """panels：分镜图或静态图以参考图的身份给出时，图片编号和它对应第几秒。products：哪几张是产品图，writer 自己会提到的就不用传。voice：旁白是什么样的声音。"""
+    def compose(self, script: TakeScript, items: list[Span], mode: str, panels: list[tuple[int, float]] = [], products: list[int] = [], voice: str = "", follow: str = "") -> str:
+        """panels：分镜图或静态图以参考图的身份给出时，图片编号和它对应第几秒。products：哪几张是产品图，writer 自己会提到的就不用传。voice：旁白是什么样的声音。
+
+        follow：上一段的结尾以参考视频的身份给出时，怎么接着它拍。flow 是同一个镜头不切，cut 是换个角度、动作接着走。
+        """
         r, names = self.rules, [self.rules["shot_name"].format(n=n + 1) for n in range(len(items))]
+        lead = r.get("lead") if follow else None
+        opens = [lead[follow] if lead and n == 0 else r["shots"][min(n, 1)] for n in range(len(items))]
 
         def home(at: float) -> int:
             return max(n for n, s in enumerate(items) if s.start_s <= at + 1e-3 or n == 0)
+
+        def told(rule: str | dict, n: int, at: float) -> str:
+            """一张图怎么说。分“镜头从它开始”和“中途走到它”两种说法的，看它在镜头的哪里。"""
+            k, begin, end = home(at), items[home(at)].start_s, items[home(at)].end_s
+            part = (at - begin) / max(0.1, end - begin)
+            text = rule if isinstance(rule, str) else rule["first" if part < 0.02 else "later"]
+            return text.format(n=n, shot=k + 1, at=self.clock(at), when=next((x for most, x in r.get("when", []) if part <= most), ""))
 
         def closed(text: str) -> str:
             text = text.strip()
@@ -138,16 +156,16 @@ class Layout:
         shown = [", ".join(name for name, t in zip(names, texts) if f"<Subject {n + 1}>" in t) or ", ".join(names) for n in range(len(script.subjects))]     # 每个主体在哪几个镜头里
         if "match" in r:
             for n, at in panels:
-                texts[home(at)] += r["match"].format(n=n, at=self.clock(at))
-        inside = [bool(re.search(r"[a-z] \{text\}", r["shots"][min(n, 1)])) for n in range(len(items))]       # 前面是半句英文，接着写就得小写
+                texts[home(at)] += told(r["match"], n, at)
+        inside = [bool(re.search(r"[a-z] \{text\}", x)) for x in opens]                      # 前面是半句英文，接着写就得小写
         texts = [re.sub(r"^(An?|The) ", lambda m: m[0].lower(), t) if half else t for t, half in zip(texts, inside)]
-        shots = [r["shots"][min(n, 1)].format(n=n + 1, text=t, **{"from": self.clock(s.start_s), "to": self.clock(s.end_s)}) for n, (s, t) in enumerate(zip(items, texts))]
-        named = {n: r["product"].format(n=n) for n in products} | {n: r["panel"].format(n=n, shot=home(at) + 1, at=self.clock(at)) for n, at in panels}
-        pictures = [named[n] for n in sorted(named)]
+        shots = [x.format(n=n + 1, text=t, **{"from": self.clock(s.start_s), "to": self.clock(s.end_s)}) for n, (x, s, t) in enumerate(zip(opens, items, texts))]
+        named = {n: r["product"].format(n=n) for n in products} | {n: told(r["panel"], n, at) for n, at in panels}
+        pictures = [*([lead["define"]] if lead else []), *(named[n] for n in sorted(named))]
         subjects = [r["subject"].format(n=n + 1, text=closed(t)) for n, t in enumerate(script.subjects)]
         rules = r["keep"] if isinstance(r["keep"], list) else [r["keep"]] * len(shown)
         keeps = [rule.format(n=n + 1, shots=where) for n, (rule, where) in enumerate(zip(rules, shown))]
-        keep_panels = [r["keep_panel"].format(n=n, shot=home(at) + 1) for n, at in panels]
+        keep_panels = [*([lead["keep"]] if lead else []), *(told(r["keep_panel"], n, at) for n, at in panels)]
         separate = "{{panels}}" in r["text"]    # 有的格式把图片的说明单独放一处
         text = settings.fill(r["text"], {
             "task": r["task"].get(mode, ""), "summary": closed(script.summary), "style": closed(script.style), "light": r["light"].format(text=closed(script.light)) if script.light.strip() and "light" in r else "", "soundscape": closed(script.soundscape), "shots": r["between"].join(shots),
@@ -156,9 +174,16 @@ class Layout:
         return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def ask_script(ask, prompt_name: str, layout: Layout, items: list[Span], pictures: list[str], **values) -> TakeScript:
-    """ask 是流程给的“问 writer 要一份表”。段数对不上就让它重写。"""
-    prompt = settings.prompt(prompt_name, pictures="\n".join(pictures) or "没有", count=len(items), shots=layout.describe(items),
+def ask_script(ask, prompt_name: str, layout: Layout, items: list[Span], pictures: list[str], final: Callable[[TakeScript], str], most: int = 0, **values) -> str:
+    """返回可以直接交给视频模型的提示词。ask 是流程给的“问 writer 要一份表”，段数对不上、写得太长，就让它重写。
+
+    final：把 writer 写的内容拼成最后的提示词。most：视频模型最多收几个字符，0 是不限。程序自己要加的那些话也占地方，先扣掉，剩下的才是 writer 能写的。
+    """
+    limit = ""
+    if most and "limit" in layout.rules:
+        spare = most - len(final(TakeScript(style="", subjects=[""] * 3, shots=[""] * len(items))))
+        limit = layout.rules["limit"].format(words=max(100, int(spare / WORD / 50) * 50))
+    prompt = settings.prompt(prompt_name, pictures="\n".join(pictures) or "没有", count=len(items), shots=layout.describe(items), about=layout.rules.get("about", ""), limit=limit,
                              speech=layout.rules["speech"] if any(s.lines for s in items) else layout.rules.get("silence", ""),
                              example_time=layout.clock(items[0].marks[-1][0] if items[0].marks else 0), schema=TakeScript, **values)
 
@@ -174,9 +199,27 @@ def ask_script(ask, prompt_name: str, layout: Layout, items: list[Span], picture
                     bad.append(f"shots 的第 {n} 段里要把 {x.tag} 原样写进去，正好写一次")
                 elif x.speaker and f"(S{x.voice})" not in text.split(x.tag)[0]:
                     bad.append(f"shots 的第 {n} 段里，{x.tag} 前面要写清是画面里的谁在说，后面带上编号 (S{x.voice})")
+        if most and (over := len(final(s)) - most) > 0:
+            bad.append(f"太长了，至少再删掉 {math.ceil(over / WORD / 10) * 10 + 20} 个英文单词。删重复的话和形容，动作、运镜和 [Line] 编号都留着")
         return bad
 
     script = ask(prompt, TakeScript, check=check)
     if len(script.shots) != len(items):
         raise ValueError(f"写视频提示词的模型给了 {len(script.shots)} 段，要 {len(items)} 段。重做一次，或者换一个写分镜的模型")
-    return script
+    return trimmed(script, final, most) if most else final(script)
+
+
+def trimmed(script: TakeScript, final: Callable[[TakeScript], str], most: int) -> str:
+    """让它写短，它还是写长了的：从最长的那一段里，挑中间最长的一句删掉，删到放得下。开头、结尾和说话的那几句不动。"""
+    script = script.model_copy(deep=True)
+    while len(text := final(script)) > most:
+        cuts = []
+        for n, shot in enumerate(script.shots):
+            parts = re.split(r"(?<=[.!?])\s+", shot.strip())
+            if free := [k for k in range(1, len(parts) - 1) if "[Line" not in parts[k]]:
+                cuts.append((len(shot), n, parts, max(free, key=lambda k: len(parts[k]))))
+        if not cuts:
+            raise ProviderError(f"这一段的提示词有 {len(text)} 个字符，视频模型最多收 {most} 个，压不下来。少写几句台词，或者少几个镜头再试")
+        _, n, parts, k = max(cuts, key=lambda x: x[0])
+        script.shots[n] = " ".join(parts[:k] + parts[k + 1:])
+    return text

@@ -19,6 +19,7 @@ from app.schemas import Brief, EditIdea, ProductCard, Shot, Storyboard, TakePlan
 
 HOLD = {"short": 0.75, "normal": 1.0, "long": 1.35}
 QUICK_S = 1.9             # 前后两个镜头都比这短，切的时候加一声很轻的“嗖”
+DASH_S = 8.0              # 比这长的镜头不冲，一下子跨过去太多，拍好的都看不见了
 
 
 def runs_of(plan: TakePlan) -> list[list[TakeShot]]:
@@ -235,6 +236,9 @@ def pace(r: Run, strips: list[Strip], total: float, track: music.Track | None, i
     for n, s in enumerate(strips):
         s.run.hold = float(np.mean([HOLD[wishes.get(x.index, "normal")] for x in s.shots])) if wishes else 0.85 if n == 0 and len(strips) > 2 else 1.0
         s.run.rush = idea.reveal == s.shots[-1].index and len(s.shots) > 1 and not s.run.tender
+        others = sum(x.run.end - x.run.marks[0] for x in strips if x is not s)
+        if s.run.rush and (s.run.end - s.run.marks[0] > DASH_S or others < 0.7 * (total - rhythm.wish(s.run, False))):
+            s.run.rush = False                  # 总长不变，冲过去省下的时间，要靠别的镜头放慢来补。补得太慢、一下子跨过去太多的，就不冲了
     turn = next((n for n, s in enumerate(strips) if n and s.shots[0].index == idea.turn), len(strips) - 1 if len(strips) > 2 and not wishes else None)
     step = track.beat if track else rhythm.STEP
     count = int(total / step) + 1

@@ -9,9 +9,12 @@ from app.pipelines.own_script import letters
 from app.pipelines.planner import Cell, Room, fitted
 from app.pipelines.run import Run
 from app.pipelines.script import Layout
-from app.schemas import Brief, PromptPart, PromptParts, VideoCaps, VideoMode
+from app.providers.common import ProviderError
+from app.schemas import Brief, PromptPart, PromptParts, ShortPrompt, VideoCaps, VideoMode
 
 CLOCK = re.compile(r"(?<![\d:])(\d\d):(\d\d\.\d+)")          # 提示词里的时间，例如 00:03.500
+SAID = re.compile(r"<d>.*?</d>", re.S)                       # 台词
+MARKS = re.compile(r"<[A-Za-z ]+\d+>|\[[A-Za-z ]+\d+\]|" + CLOCK.pattern)        # 参考图、镜头这些编号，和时间
 STILLS = 4                # 第二段起，多给几张前面拍出来的画面，认人、认地方用
 
 
@@ -21,8 +24,10 @@ def split(r: Run, brief: Brief, cells: list[Cell], room: Room, caps: VideoCaps, 
     least, most = min(caps.min_s, brief.duration_s / count), [room.first, *[room.later] * (count - 1)]
     stills = still_names(r, caps, layout)
     more = [k for k, use in (("stills", stills), ("goes_on", joins)) if use]
+    how = settings.table("video/split.yaml")
     prompt = settings.prompt(
-        "video/split.md", raw_prompt=source, duration_s=f"{brief.duration_s:g}", count=count, least=f"{least:g}", schema=PromptParts, where=settings.table("video/split.yaml")[joins],
+        "video/split.md", raw_prompt=source, duration_s=f"{brief.duration_s:g}", count=count, least=f"{least:g}", schema=PromptParts, where=how[joins],
+        limit=how["limit"].format(most=int(caps.max_prompt * 0.93)) if caps.max_prompt else "",
         plan="\n".join(f"第 {n} 段大约 {c.seconds:g} 秒，最多 {top:g} 秒" for n, (c, top) in enumerate(zip(cells, most), 1)),
         pictures="、".join(layout.picture(n) for n in range(1, len(r.images) + 1)), how="\n".join(settings.fill(layout.rules["parts"][k]["how"], {"stills": stills}).strip() for k in more))
 
@@ -37,9 +42,13 @@ def split(r: Run, brief: Brief, cells: list[Cell], room: Room, caps: VideoCaps, 
                 out.append(f"第 {n} 段只有 {p.seconds:g} 秒，里面却写了 {'、'.join(late)}。时间要从这一段的开头重新数")
             if n > 1 and (lost := [x for x in _names(layout, stills, p.goes_on and joins) if x not in p.prompt]):
                 out.append(f"第 {n} 段没有写 {'、'.join(lost)}")
+            if n == 1 and (early := [x for x in _names(layout, stills, False) if x in p.prompt and x not in source]):
+                out.append(f"第 1 段还没有 {'、'.join(early)}，不要提")
             if n > 1 and not p.goes_on and (mark := layout.rules["parts"]["goes_on"]["mark"]) in p.prompt:
                 out.append(f"第 {n} 段的 goes_on 是 false，就不要写 {mark}")
-        for said in dict.fromkeys(re.findall(r"<d>.*?</d>", source, re.S)):
+            if caps.max_prompt and len(p.prompt) > caps.max_prompt:
+                out.append(f"第 {n} 段有 {len(p.prompt)} 个字符，视频模型最多收 {caps.max_prompt} 个。先删说了两遍的话和堆在一起的形容词，台词不动")
+        for said in dict.fromkeys(SAID.findall(source)):
             if sum(p.prompt.count(said) for p in got.parts) != source.count(said):
                 out.append(f"这句台词要原样放在说它的那一段里，不能多也不能少：{said}")
         return out + ([f"原文里的这几句哪一段都没有写到：{'；'.join(lost[:8])}"] if (lost := missing(got.parts, source)) else [])
@@ -51,7 +60,31 @@ def split(r: Run, brief: Brief, cells: list[Cell], room: Room, caps: VideoCaps, 
     parts = [PromptPart(seconds=x, goes_on=n > 0 and p.goes_on and joins, prompt=p.prompt) for n, (p, x) in enumerate(zip(got.parts, lengths))]
     for p in parts[1:]:
         p.prompt = _whole(p, layout, stills, caps.lead_in_s if p.goes_on else 0.0)
-    return parts, [f"原文里的这几句没放进去：{'；'.join(x[:40] for x in lost[:4])}"] if (lost := missing(parts, source)) else []
+    notes = [f"原文里的这几句没放进去：{'；'.join(x[:40] for x in lost[:4])}"] if (lost := missing(parts, source)) else []
+    for n, p in enumerate(parts, 1):
+        p.prompt, _ = shortened(r, p.prompt, caps.max_prompt, f"short-{n}")
+    return parts, notes
+
+
+def shortened(r: Run, text: str, most: int, item: str = "short") -> tuple[str, list[str]]:
+    """提示词比视频模型收的还长，就请大模型压短，台词一个字不动。不长的原样返回。另外返回要告诉用户的话。"""
+    if not most or len(text) <= most:
+        return text, []
+
+    def check(got: ShortPrompt) -> list[str]:
+        new = got.prompt
+        out = [f"还是太长，有 {len(new)} 个字符，最多 {most} 个"] if len(new) > most else []
+        out += [f"这句台词要原样留着：{x}" for x in dict.fromkeys(SAID.findall(text)) if new.count(x) != text.count(x)]
+        lost = [x for x in dict.fromkeys(m[0] for m in MARKS.finditer(text)) if x not in new]
+        return out + ([f"这几个编号和时间不能丢：{'、'.join(lost[:12])}"] if lost else [])
+
+    def work():
+        return {"data": r.ask("clips", settings.prompt("video/shorten.md", raw_prompt=text, count=len(text), most=most, aim=int(most * 0.93), schema=ShortPrompt), ShortPrompt, check=check, item=item).model_dump()}
+
+    new = r.step("clips", [text, most, r.nonce("clips")], work, item=item)["data"]["prompt"]
+    if len(new) > most or any(x not in new for x in SAID.findall(text)):
+        raise ProviderError(f"你的提示词有 {len(text)} 个字符，这个视频模型最多收 {most} 个，自动压短没有压好。自己删掉一些再拍")
+    return new, [f"你的提示词有 {len(text)} 个字符，这个视频模型最多收 {most} 个，已经压短到 {len(new)} 个再拍，台词一个字没动"]
 
 
 def still_names(r: Run, caps: VideoCaps, layout: Layout) -> str:

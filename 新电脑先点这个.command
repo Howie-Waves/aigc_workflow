@@ -19,15 +19,5 @@ for tool in uv ffmpeg node; do
 done
 print "工具都有了。"
 
-print "\n第 3 步：填配置"
-[[ -d .venv ]] || uv sync || fail "没装上，多半是网络问题，再双击我一次。"
-if ! [[ -t 0 ]]; then
-  print "这里没法问你问题，先跳过。在终端里运行：uv run python -m app.cli setup"
-elif ! grep -qE "^[[:space:]]*COMFY_URL=['\"]?[^'\"[:space:]]" .env 2>/dev/null; then
-  uv run python -m app.cli setup || fail "配置没填完。再双击我一次，会接着问。"
-else
-  print "以前填过了，跳过。想重新填：uv run python -m app.cli setup"
-fi
-
-print "\n第 4 步：打开程序"
+print "\n第 3 步：打开程序。第一次打开，会再装几分钟东西，然后问你两件事"
 exec zsh ./启动.command

@@ -275,6 +275,8 @@ class VideoCaps(BaseModel):
     max_pins: int = 9                           # 改视频时，一段最多给几张换好的静态图
     cut_step_s: float = 0                       # 一段里的切点要落在几秒的整数倍上，0 是随意
     lead_in_s: float = 0                        # extend 时把上一段结尾的几秒钉在开头，成片里要去掉。0 表示模型只返回新内容
+    look_back_s: float = 5                      # lead_in_s 是 0 的，续拍时把上一段最后几秒当参考视频给它
+    max_prompt: int = 0                         # 提示词最多几个字符，0 是不限
     speaks: bool = False                        # 能把台词念出来
 
     def for_mode(self, mode: VideoMode) -> VideoCaps:
@@ -349,6 +351,11 @@ class SegmentPlan(BaseModel):
 
 
 # ---------- 大模型填的小表（新增） ----------
+
+class ShortPrompt(BaseModel):
+    """用户自己的提示词，压短以后的。"""
+    prompt: str
+
 
 class TakeScript(BaseModel):
     """一段视频的提示词内容。时间点和固定格式由程序拼，免得模型写错。"""
