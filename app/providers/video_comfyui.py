@@ -216,9 +216,11 @@ class ComfyUIVideo:
                     walk(v)
 
         walk(outputs)
-        names = re.findall(prefix + r'[^"&/\\]*?\.mp4', json.dumps(outputs))
+        sent = [x["filename"] for x in found if x["type"] == "input"]            # 交上去的参考片也会报回来，那不是拍好的
+        names = [n for n in re.findall(prefix + r'[^"&/\\]*?\.mp4', json.dumps(outputs)) if n not in sent]
         names += [f"{prefix}_00001{end}.mp4" for end in ("", "_", "-audio")]
-        return found + [{"filename": n, "subfolder": "", "type": "output"} for n in names]
+        made = [x for x in found if x["type"] == "output"] + [{"filename": n, "subfolder": "", "type": "output"} for n in names]
+        return made + [x for x in found if x["type"] not in ("input", "output")]                 # 实在没有，才用预览的那份
 
 
 def make(entry: dict, settings, role: str) -> ComfyUIVideo:
