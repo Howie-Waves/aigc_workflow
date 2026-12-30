@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        shell: powershell
+        shell: pwsh          # 旧版 PowerShell 会把这里的中文认成乱码。安装文件自己用的还是旧版，跟用户的电脑一样
         working-directory: 测试 文件夹
     env:
       NO_PAUSE: "1"
@@ -22,13 +22,14 @@ jobs:
           path: 测试 文件夹
       - name: 双击安装，等网页打开
         run: |
-          Start-Process cmd -ArgumentList '/c "Windows安装.bat" < nul > install.log 2>&1' -WindowStyle Hidden
+          $it = Start-Process cmd -ArgumentList '/c ""Windows安装.bat" < nul > install.log 2>&1"' -WindowStyle Hidden -PassThru
           foreach ($n in 1..150) {
             try { if ((Invoke-RestMethod http://127.0.0.1:5173/api/health -TimeoutSec 3).worker) { $up = $true; break } } catch {}
+            if ($it.HasExited) { break }
             Start-Sleep 5
           }
           Get-Content install.log -Encoding UTF8 -Tail 60
-          if (-not $up) { Get-Content data/logs/*.log -Encoding UTF8 -Tail 40; throw "没开起来" }
+          if (-not $up) { Get-ChildItem data/logs/*.log -ErrorAction SilentlyContinue | Get-Content -Encoding UTF8 -Tail 40; throw "没开起来" }
       - name: 用假模型出一条片子
         run: |
           $env:Path = "$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:Path"
