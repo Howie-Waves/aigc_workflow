@@ -399,7 +399,7 @@ export interface components {
              * @default storyboard
              * @enum {string}
              */
-            raw_target: "storyboard" | "video";
+            raw_target: "storyboard" | "video" | "idea";
             /**
              * Style
              * @default 高端的创意产品展示
@@ -466,7 +466,7 @@ export interface components {
             /** Raw Prompt */
             raw_prompt?: string | null;
             /** Raw Target */
-            raw_target?: ("storyboard" | "video") | null;
+            raw_target?: ("storyboard" | "video" | "idea") | null;
             /** Style */
             style?: string | null;
             /** Duration S */

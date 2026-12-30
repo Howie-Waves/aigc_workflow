@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from app import db, documents, policy, projects, settings, storage
-from app.pipelines.run import APART, TITLES, order
+from app.pipelines.run import APART, ROLE, TITLES, order
 from app.providers import registry
 from app.schemas import Brief, ProductCard, Ratio, SourceAnalysis, Storyboard
 
@@ -240,7 +240,7 @@ def project(pid: str) -> Project:
     if p is None:
         raise projects.NotFound(f"没有 {pid} 这个项目")
     x = _Look(p, steps)
-    row, usual = x.row(), cfg.app["usual_s"]
+    row, usual, draws = x.row(), cfg.app["usual_s"], "image" in {ROLE.get(s) for s in order(p)}      # 直接生视频的不画图，就不提画图的模型
     source = x.data("plan") or x.data("analyze")
     stills = [{"shot": s["shot"], "at_s": s["at_s"], "before": x.links("proof").get(f"{s['name']}-before"), "after": x.links("proof").get(s["name"])} for s in x.out("proof").get("stills", [])]
     clips = [Link(title=piece(k) or k, url=url) for step in ("clips", "swap_clips") for k, url in x.links(step).items() if piece(k)]
@@ -251,7 +251,7 @@ def project(pid: str) -> Project:
         looks=x.looks(), sheets=[url for k, url in x.links("sheet").items() if k.endswith(".png")], pictures={int(k): url for k, url in x.links("keyframes").items()}, analysis=source,
         stills=[s for s in stills if s["before"] and s["after"]], clips=clips, final=x.final(), downloads=[Link(title=k, url=v) for k, v in files.items() if v],
         video_seconds=round(sum(c["billed_s"] or 0 for c in db.calls(pid) if c["external_id"]), 2),
-        models={registry.ROLES[role]: registry.title(cfg.models, p["models"][role]) for role in cfg.app["pick"] if p["models"].get(role) in cfg.models["models"]},
+        models={registry.ROLES[role]: registry.title(cfg.models, p["models"][role]) for role in cfg.app["pick"] if (draws or role != "image") and p["models"].get(role) in cfg.models["models"]},
         must_show=sorted({s for m in p["models"].values() if (s := policy.show_in_ui(cfg.models["models"].get(m, {}), cfg.app))}))
 
 

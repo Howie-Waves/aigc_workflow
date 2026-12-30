@@ -23,6 +23,24 @@ speech: |
     - 画外旁白：[Line 3] 单独占一句，前后都是句号，前面不用写谁在说。旁白响着的时候，画面照常在动，画面里没有人开口。
     - 画面里的人说话：先写他正在做什么、什么神态和语气，再接编号，例如 <Subject 2> (S2) looks into the lens with an easy smile and says, [Line 4]。编号里的 S 几，照分镜里写的来。
     - 念完要几秒写在后面，动作和运镜要留够这个时间，话说完再切走。
+# 用户自己的提示词太长、要分成几段拍时，第二段起怎么写。照官方“接着一段视频往下拍”（video continuation）的写法
+# how 是给大模型看的；line 是它漏写了的时候，程序补在最前面的话
+parts:
+  join: ", "
+  stills:
+    how: |
+      - 会多给几张图 {{stills}}，是同一条片子前面拍好的画面，只用来认人、认地方、认光线，不是这一段里要出现的画面。
+        原文分了 subject_definitions 这些段落的，在 subject_definitions 最后加一条，编号接着往下排，例如 <Subject 3> is the established look of this film in {{stills}}: the same people, faces, hair, clothes, place and lighting. 再在 retention_analysis 里给它加一条 fully_preserved。
+        没分段落的，在最前面用一句话说清楚：人、衣服、产品、地方和光线都跟 {{stills}} 一模一样。
+    line: "The people, faces, hair, clothes, product, place and lighting stay exactly as they look in {{stills}}, stills from the earlier part of this same film."
+  goes_on:                                      # 上一段的结尾是钉在开头几帧上的，不算参考视频，所以不叫 <Video 1>
+    mark: "[video continuation"                 # 接着拍的那几段一定要有，别的段不能有
+    how: |
+      - goes_on 是 true 的那几段，视频开头放的是上一段的最后一秒，新的画面从它停下的那一刻接着走。[Shot 1] 就写还在继续的那个动作和运镜，例如 [Shot 1] Carrying straight on from the previous part without a cut, the same slow push-in is still gliding towards the bottle。不要从头再来一遍。
+        原文分了 summary 这些段落的，summary 开头的方括号换成 [video continuation + reference generation]，后面先写 The target video is a seamless continuation of the previous part of the same film, opening on its last moment.
+        没分段落的，在最前面写 [video continuation + reference generation]，再用一句话说清楚是接着上一段的最后一刻往下拍，中间不切。
+      - goes_on 是 false 的那几段，不要写 video continuation，也不要提上一段。
+    line: "[video continuation + reference generation] The target video is a seamless continuation of the previous part of the same film. It opens on the last moment of that part and carries straight on, without a cut."
 text: |
   subject_definitions:
   {{subjects}}

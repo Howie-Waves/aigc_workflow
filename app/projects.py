@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from app import db, policy, settings, storage
 from app.media.ffmpeg import MediaError
 from app.pipelines import create, quality, swap
-from app.pipelines.run import ROLE, TITLES, Pause, Run, choose, order
+from app.pipelines.run import ROLE, TITLES, Pause, Run, choose, order, straight
 from app.providers import registry
 from app.providers.common import ProviderError, log_detail
 from app.providers.registry import MissingInfo
@@ -57,7 +57,9 @@ def new(kind: str, files: list[str], brief: Brief, models: dict[str, str] = {}, 
     if len(found) - kinds.count("video") > (most := cfg.app["limits"]["images"]):
         raise ValueError(f"产品图最多 {most} 张")
     brief = _filled(brief, cfg.app) if kind == "create" else _chosen(brief, cfg.app)
-    wanted = create.needs(brief) if kind == "create" else swap.needs(rights)
+    wanted = create.needs(create.straight(brief)) if kind == "create" else swap.needs(rights)
+    if kind == "create" and models.get("image"):         # 直接生视频的本来不画图。但提示词写的要只是要求，会改成先写分镜，所以点了名的先记着
+        wanted = {"image": [set()]} | wanted
     chosen = {role: choose(cfg, role, w, models.get(role), brief.market) for role, w in wanted.items()}
     return db.add_project(kind=kind, status="running" if here else "queued", runner=os.getpid() if here else None, source_rights=rights if kind == "swap" else None,
                           brief=brief.model_dump(mode="json"), models=chosen, assets=files)
@@ -329,7 +331,7 @@ def redo_shot(pid: str, index: int, what: str | None = None, model: str | None =
 
 
 def _usable(p: dict, role: str, name: str) -> str:
-    wanted = create.needs(Brief(**p["brief"])) if p["kind"] == "create" else swap.needs(p["source_rights"])
+    wanted = create.needs(straight(p)) if p["kind"] == "create" else swap.needs(p["source_rights"])
     return choose(settings.load(), role, wanted[role], name, p["brief"].get("market"))
 
 

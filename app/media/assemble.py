@@ -1,5 +1,5 @@
 """按时间线合成：叠画面、接声音、压字幕。create 和 swap 共用。"""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from app.media import ffmpeg
@@ -56,6 +56,7 @@ def compose(out: Path, size: tuple[int, int], fps: float, total_s: float, pieces
     """base：垫在最下面的原片，画面和声音都用它的，pieces 只盖住要换的地方。没有 base 就从空白开始排。quality：后面还要再压一次的，用 ffmpeg.CLEAN。"""
     w, h = size
     g = _Graph()
+    pieces = [replace(p, blend_s=round(p.blend_s * fps) / fps) for p in pieces]       # 淡化也凑到整帧。不然接口上那一帧还没淡满，前一截已经收了，会暗一下
     if base:
         g.add("-i", base)
     else:

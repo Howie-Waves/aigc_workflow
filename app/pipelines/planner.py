@@ -6,12 +6,88 @@
     段    调一次视频模型。一段里可以有好几个镜头，由模型在内部切，接缝才自然
 """
 import math
+from dataclasses import dataclass
+from typing import NamedTuple
 
 from app.schemas import SegmentPlan, Shot, SourceShot, Storyboard, TakePlan, TakeShot, VideoCaps, VideoMode
 
 # 把一段断在这种地方要付的代价。断在本来就要硬切的地方几乎不可惜
 SPLIT_COST = {"cut_away": 0.0, "match_action": 3.0, "flow": 6.0}
 TAKE_COST = 10.0          # 多一段的代价：比什么断法都贵，所以能少一段就少一段
+
+
+class Room(NamedTuple):
+    """一段视频放得下几秒。"""
+    take: float                                 # 一段最长几秒
+    first: float                                # 全片第一格最长几秒
+    later: float                                # 后面每一格最长几秒。接着上一段拍的，开头要重放一小截，能用的就短一点
+
+
+@dataclass
+class Cell:
+    """分镜里的一格。镜头太长、一段放不下的，一个镜头要占好几格。"""
+    shot: int                                   # 是第几个镜头
+    seconds: float
+    goes_on: bool                               # 下一格还是这个镜头，中间不切
+
+
+def room(caps: VideoCaps, strategy: str = "smooth", max_take_s: float | None = None) -> Room:
+    many, gen, top = _limits(caps, strategy, max_take_s)
+    lead = caps.lead_in_s if VideoMode.extend in caps.modes and strategy == "smooth" else 0.0
+    step = gen.cut_step_s if many else 0.0      # 切点只认整秒的，取整时一格可能会变长
+    return Room(top, _cents(top - step), _cents(top - step - lead))
+
+
+def cells(lengths: list[float], room: Room, talks: list[float] = []) -> list[Cell]:
+    """每个镜头占几格。一段放得下的还是一格。talks：每个镜头里的话要念几秒，话都放在第一格，所以第一格要念得完。"""
+    out = []
+    for n, seconds in enumerate(lengths, 1):
+        first = room.first if n == 1 else room.later
+        parts = 1 if sum(lengths) <= room.take + 1e-6 or seconds <= first + 1e-6 else 1 + math.ceil((seconds - first) / room.later - 1e-6)
+        each = [seconds]
+        if parts > 1:
+            talk = min(talks[n - 1], first) if talks else 0.0
+            each = fitted([max(1.0, talk * (parts - 1) / (seconds - talk)), *[1.0] * (parts - 1)], seconds, [first, *[room.later] * (parts - 1)])
+        out += [Cell(n, x, k < parts) for k, x in enumerate(each, 1)]
+    return out
+
+
+def fitted(lengths: list[float], total: float, most: list[float]) -> list[float]:
+    """按比例凑到正好 total 秒，每个都不超过自己的上限，多出来的分给还有空的。"""
+    out, left = [0.0] * len(lengths), set(range(len(lengths)))
+    while left:
+        share = (total - sum(out)) / sum(lengths[i] for i in left)
+        full = {i for i in left if lengths[i] * share > most[i]}
+        for i in full or left:
+            out[i] = most[i] if full else lengths[i] * share
+        left -= full or set(left)
+    out = [_cents(x) for x in out]
+    spare = total - sum(out)
+    for i in sorted(range(len(out)), key=lambda i: out[i] - most[i]):      # 舍掉的零头，先给最有空的
+        more = max(0.0, min(spare, most[i] - out[i]))
+        out[i], spare = round(out[i] + more, 3), spare - more
+    return out
+
+
+def _cents(seconds: float) -> float:
+    return math.floor(seconds * 100 + 1e-6) / 100
+
+
+def _limits(caps: VideoCaps, strategy: str, max_take_s: float | None) -> tuple[bool, VideoCaps, float]:
+    """一段里能不能有好几个镜头，那时候的时长限制，和一段最长几秒。"""
+    many = VideoMode.multi_shot in caps.modes and strategy == "smooth"
+    gen = caps.for_mode(VideoMode.multi_shot) if many else caps
+    return many, gen, min(gen.max_s, max_take_s or gen.max_s)
+
+
+def plan_parts(lengths: list[float], goes_on: list[bool], caps: VideoCaps, top: float, tail: float) -> list[TakePlan]:
+    """用户自己的提示词分成几段拍：每段向模型要几秒、用哪一截。goes_on：是不是接着上一段往下拍。结尾多要一点，免得收尾时慢下来。"""
+    out = []
+    for n, (seconds, on) in enumerate(zip(lengths, goes_on), 1):
+        seam = "first" if n == 1 else "extend" if on and VideoMode.extend in caps.modes else "cut"
+        lead = caps.lead_in_s if seam == "extend" else 0.0
+        out.append(TakePlan(take=n, shots=[], generate_s=caps.fit(min(top, lead + seconds + tail)), use_from=lead, use_to=round(lead + seconds, 3), seam_in=seam))
+    return out
 
 
 def plan_takes(board: Storyboard, caps: VideoCaps, strategy: str = "smooth", head: float = 0.5, tail: float = 0.8,
@@ -21,9 +97,7 @@ def plan_takes(board: Storyboard, caps: VideoCaps, strategy: str = "smooth", hea
     max_take_s 是用户自己设的单段上限（显存不够、或想让重做便宜些时调小），空着就用模型的上限。
     """
     shots = board.shots
-    many = VideoMode.multi_shot in caps.modes and strategy == "smooth"
-    gen = caps.for_mode(VideoMode.multi_shot) if many else caps
-    top = min(gen.max_s, max_take_s or gen.max_s)
+    many, gen, top = _limits(caps, strategy, max_take_s)
     if top < gen.min_s:
         raise ValueError(f"单段上限设成了 {top:g} 秒，这个模型一段最少 {gen.min_s:g} 秒")
     starts = _starts(shots, gen.cut_step_s if many else 0)

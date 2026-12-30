@@ -31,7 +31,7 @@ class Brief(BaseModel):
     template_id: str = "director_9"
     answers: dict[str, str] = {}                # guided：每道题的回答
     raw_prompt: str | None = None               # raw：用户粘贴的原文
-    raw_target: Literal["storyboard", "video"] = "storyboard"   # 粘贴的是写分镜的提示词，还是直接生视频的
+    raw_target: Literal["storyboard", "video", "idea"] = "storyboard"      # 粘贴的是写分镜的提示词，还是直接生视频的。新增 idea：写的只是要求，由 AI 照着想。一般不用选，程序读过会自己认出来
     style: str = "高端的创意产品展示"
     duration_s: float = Field(15, gt=0)
     shot_count: int = Field(9, ge=1)
@@ -49,9 +49,14 @@ class Brief(BaseModel):
     review: bool | None = None                  # 新增：true 逐步确认，false 一键完成。空着用默认的
 
     @property
+    def free(self) -> bool:
+        """场景和动作都由 AI 来想，用户没有写好画面。"""
+        return self.mode in ("auto", "guided") or self.mode == "raw" and self.raw_target == "idea"
+
+    @property
     def most_scenes(self) -> int | None:
         """最多几个场景。换得越多，光线和布置越难对上。用户自己定了场景的、照别人的视频重拍的，不限制。"""
-        return math.ceil(self.duration_s / 10) if self.mode in ("auto", "guided") and self.max_cuts is not None else None
+        return math.ceil(self.duration_s / 10) if self.free and self.max_cuts is not None else None
 
     @property
     def talks(self) -> bool:
@@ -136,7 +141,7 @@ class Outline(BaseModel):
 
     def _scattered(self, brief: Brief) -> list[str]:
         """场景、光线、人物前后会对不上的地方。"""
-        out, free, names = [], brief.mode in ("auto", "guided"), {p.name for p in self.cast}      # free：场景和动作都是模型自己想的，管得严一点
+        out, free, names = [], brief.free, {p.name for p in self.cast}       # free：场景和动作都是模型自己想的，管得严一点
         if not self.scenes:
             out.append("scenes 至少写一个")
         elif free and (most := brief.most_scenes) and len(self.scenes) > most:
@@ -385,7 +390,19 @@ class Script(BaseModel):
 
 
 class RawNumbers(BaseModel):
-    """从用户自己的提示词里读出来的数，没写就是空。"""
+    """从用户自己的提示词里读出来的：写的是哪一种，和几个数。没写的数就是空。"""
+    kind: Literal["prompt", "task", "idea"] = "prompt"      # prompt：画面已经写好了；task：叫 AI 分步骤写分镜的整份任务书；idea：只说了要求，要 AI 来想
     shot_count: int | None = Field(None, ge=1)
     duration_s: float | None = Field(None, gt=0)
     fast_cuts: bool = False                     # 明确要求快切
+
+
+class PromptPart(BaseModel):
+    seconds: float = Field(gt=0)                # 在成片里占几秒
+    goes_on: bool = False                       # 接着上一段同一个镜头往下拍。false 是从一个新镜头开始
+    prompt: str                                 # 这一段自己的提示词
+
+
+class PromptParts(BaseModel):
+    """用户的提示词太长、一段拍不完时，按时间分开的几段。"""
+    parts: list[PromptPart] = Field(min_length=1)

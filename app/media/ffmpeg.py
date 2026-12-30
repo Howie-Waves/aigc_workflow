@@ -72,7 +72,7 @@ def seek(frame: int, fps: float) -> str:
 
 def cut(src: Path, out: Path, start_s: float, end_s: float, fps: float | None = None, size: tuple[int, int] | None = None,
         pad: bool = False) -> Path:
-    """截一段，画面和声音一起。没有声音就补静音。pad：原片不够长时，停在最后一帧补满。"""
+    """截一段，画面和声音一起。没有声音就补静音。pad：原片不够长时，停在最后一帧补满。补多少都写死，没完没了地补，ffmpeg 偶尔会停不下来。"""
     info = probe(src)
     rate = fps or info.fps
     first, count = round(start_s * info.fps), max(1, round((end_s - start_s) * rate))
@@ -80,12 +80,12 @@ def cut(src: Path, out: Path, start_s: float, end_s: float, fps: float | None = 
     if size:
         video.append(f"scale={size[0]}:{size[1]}:force_original_aspect_ratio=increase:flags=lanczos,crop={size[0]}:{size[1]},setsar=1")
     if pad:
-        video.append("tpad=stop=-1:stop_mode=clone")
+        video.append(f"tpad=stop={count}:stop_mode=clone")
     out.parent.mkdir(parents=True, exist_ok=True)
     seconds = f"{count / rate:.6f}"
     run(["-ss", seek(first, info.fps), "-i", src, *([] if info.has_audio else SILENCE),
          "-map", "0:v:0", "-map", "0:a:0" if info.has_audio else "1:a:0",
-         "-vf", ",".join(video), "-af", "apad", "-frames:v", count, "-t", seconds, *DRAFT, *SOUND, out])
+         "-vf", ",".join(video), "-af", f"apad=whole_dur={seconds}", "-frames:v", count, "-t", seconds, *DRAFT, *SOUND, out])
     return out
 
 

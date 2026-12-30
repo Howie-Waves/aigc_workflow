@@ -18,7 +18,8 @@ from pydantic import BaseModel
 
 from app.providers.common import JsonLLM, ProviderError, log_detail, save
 
-PATIENCE_S = 900          # 一次最多等多久
+PATIENCE_S = 360          # 一次最多等多久。平时几十秒，最久两分半；偶尔有一次会一直没有回应
+ASKS = 2                  # 没有回应的，最多问几次
 OFFLINE_S = 120           # 断了网，最多等它自己恢复多久
 SEATS = threading.BoundedSemaphore(6)       # 几个项目一起做时，最多同时开几个，再多电脑会卡，也容易被限速
 TRIES = 3                 # 画出来的宽高比不对，最多画几次
@@ -74,8 +75,14 @@ class Codex(JsonLLM):
             if schema:
                 shape.write_text(json.dumps(strict(schema.model_json_schema()), ensure_ascii=False), encoding="utf-8")
                 command += ["--output-schema", str(shape)]
-            with SEATS:
-                code, out, err = self._wait([*command, "-"], asked, env)
+            for _ in range(ASKS):
+                with SEATS:
+                    if done := self._wait([*command, "-"], asked, env):
+                        break
+                log_detail("chatgpt", f"等了 {PATIENCE_S} 秒没有回应")
+            else:
+                raise ProviderError(f"{self.name} 问了 {ASKS} 次都没有回应，每次等了 {PATIENCE_S // 60} 分钟。过一会儿再点“接着做”，做好的不会重来")
+            code, out, err = done
             events = [json.loads(x) for x in out.splitlines() if x.startswith("{")]
             said = answer.read_text(encoding="utf-8").strip() if answer.exists() else ""
         thread = next((e["thread_id"] for e in events if e.get("type") == "thread.started"), "")
@@ -87,8 +94,8 @@ class Codex(JsonLLM):
             raise ProviderError(plain(self.name, why) or f"{self.name} 没有答上来：{why}")
         return said, thread
 
-    def _wait(self, command: list[str], asked: Path, env: dict[str, str]) -> tuple[int, str, str]:
-        """等它答完。连不上网时它不报错也不退出，会一直等下去，所以边等边看它最后说的是什么。"""
+    def _wait(self, command: list[str], asked: Path, env: dict[str, str]) -> tuple[int, str, str] | None:
+        """等它答完，等太久了就算了，返回空的。连不上网时它不报错也不退出，会一直等下去，所以边等边看它最后说的是什么。"""
         began, lost = time.time(), None
         with asked.open("rb") as prompt, subprocess.Popen(command, stdin=prompt, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", env=env) as p:
             try:
@@ -102,7 +109,8 @@ class Codex(JsonLLM):
                         if lost and now - lost > OFFLINE_S:
                             raise ProviderError(plain(self.name, "waiting for network")) from e
                         if now - began > PATIENCE_S:
-                            raise ProviderError(f"{self.name} 等了 {PATIENCE_S // 60} 分钟没有回应") from e
+                            p.kill()
+                            return None
             except BaseException:
                 p.kill()
                 raise

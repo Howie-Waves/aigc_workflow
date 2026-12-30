@@ -42,12 +42,20 @@ def dressed(pid: str) -> bool:
     return not written or bool(written["data"].get("scenes"))
 
 
+def straight(project: dict) -> bool:
+    """用户的提示词直接交给视频模型，不写分镜。写的其实只是要求的，“定要求”那一步会认出来，改成先写分镜。"""
+    brief = project["brief"]
+    if brief["mode"] != "raw" or brief["raw_target"] != "video":
+        return False
+    settled = ((db.step(project["id"], "brief") or {}).get("outputs") or {}).get("data") or {}
+    return settled.get("raw_prompt") != brief["raw_prompt"] or settled.get("raw_target") == "video"       # 提示词后来又改过的，上次认的不算
+
+
 def order(project: dict) -> list[str]:
     """这个项目一共有哪几步。"""
     looks = ["looks"] if dressed(project["id"]) else []
     if project["kind"] == "create":
-        brief = project["brief"]
-        middle = [] if brief["mode"] == "raw" and brief["raw_target"] == "video" else ["storyboard", *looks, "sheet", "keyframes"]
+        middle = [] if straight(project) else ["storyboard", *looks, "sheet", "keyframes"]
         return ["product_card", "brief", *middle, "clips", "assemble"]
     head = ["product_card", "ingest", "cut", "analyze", "plan"]
     if policy.may_swap(project["source_rights"]):
