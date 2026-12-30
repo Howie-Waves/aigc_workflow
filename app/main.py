@@ -78,9 +78,9 @@ def changed(body: BaseModel) -> dict:
 def received(f: UploadFile):
     """上传的文件先落到一个临时文件里。返回它的位置，和用户那边的文件名。"""
     name = Path(f.filename or "").name
-    with tempfile.NamedTemporaryFile(suffix=Path(name).suffix) as tmp:
+    with tempfile.NamedTemporaryFile(suffix=Path(name).suffix, delete_on_close=False) as tmp:
         shutil.copyfileobj(f.file, tmp)
-        tmp.flush()
+        tmp.close()                             # 写完先关上，Windows 不许同一个文件开着又打开一次。用完照样自动删
         yield Path(tmp.name), name
 
 
